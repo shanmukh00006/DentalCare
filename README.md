@@ -57,12 +57,12 @@ The clinical catalog offers General Consultation as the default booking procedur
 
 ## ⚙️ Architectural Highlights
 
-- **100% Real Relational SQL Layer:** Built on embedded SQLite with WAL (Write-Ahead Logging) mode, foreign key enforcement, and transactional isolation. Zero JSON file storage.
+- **100% Real Relational SQL Layer:** Supports hosted PostgreSQL (Neon, Supabase) for Vercel production serverless deployment, plus SQLite with WAL mode for offline local development. Zero JSON file storage.
 - **Atomic Annual OP Token Counter:** Generates hospital-grade outpatient tokens formatted as `VDC-{YEAR}-{COUNTER}` (e.g. `VDC-2026-101`), incremented atomically with zero risk of collision.
-- **Hardware-Level Concurrency Protection:** Unique compound SQL index `(doctor_id, appointment_date, appointment_time)` prevents double-booking under high parallel loads (verified with 20-request parallel load tests).
+- **Hardware-Level Concurrency Protection:** Unique compound SQL partial index `UNIQUE(doctor_id, appointment_date, appointment_time)` prevents double-booking under high parallel loads (verified with 20-request parallel load tests).
 - **Watermarked Outpatient (OP) Slip:** Official A4 hospital consultation slip featuring dual micro-watermarks, clinic barcode, QR navigation code, preparation instructions, and PDF download powered by PDFKit.
 - **Strict Indian Mobile Validation:** Enforces exact 10-digit mobile numbers starting with 6, 7, 8, or 9.
-- **Enterprise Security Middleware:** HTTP-only SameSite session cookies, rate-limiting on sensitive auth and booking endpoints, Helmet HTTP security headers, and structured audit logs.
+- **Enterprise Security Middleware:** HTTP-only SameSite session cookies, database-backed rate-limiting on sensitive auth and booking endpoints, Helmet HTTP security headers, and structured audit logs.
 - **Private Doctor & Staff Command Portal:** Real-time queue manager (`booked` ➔ `waiting_lounge` ➔ `in_chair` ➔ `completed`), walk-in admission form, instant CSV export, and urgent timing approvals.
 
 ---
@@ -144,8 +144,8 @@ npm run build
 ## 🔒 Administrative Access
 
 - **Login URL:** `/admin/login`
-- **Default Email:** `vijaydental2026@gmail.com`
-- **Initial Password:** `VijayDental@2026`
+- **Default Login Email:** `vijaydental2026@gmail.com`
+- **Initial Password:** Set via `ADMIN_INITIAL_PASSWORD` environment variable prior to running `npm run db:seed`. Password change is strictly enforced upon first authentication.
 
 ---
 

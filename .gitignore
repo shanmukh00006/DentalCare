@@ -4,17 +4,22 @@ node_modules/
 # Production builds
 dist/
 build/
+.vercel/
 
 # Environment and secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
-# Database local storage
+# Database local storage & persistent files
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
+data/
+server/data/
 
 # Logs
 logs/
