@@ -1,0 +1,27 @@
+{
+  "email": "vijaydental2026@gmail.com",
+  "salt": "0aa525ccb3f9d5814b56e7f1e878fcaa",
+  "password_hash": "8cd79c13cdb380835cedda1c8b36d1dca70c769c3b445699aaad256a7aeccacc793b5dbed8531e2e1f1b83eba372dbee2e39bab1545015e054337c475e8feae8",
+  "sessions": {
+    "vdsess_84b452b9df2fd9170e64b80af02baf88c182d0ac75de6edf29d294b285de423b": {
+      "email": "vijaydental2026@gmail.com",
+      "expires_at": 1795710191923
+    },
+    "vdsess_cb4d081b9ee57abd59f3c9e80fb47cfe13498db294eef67ab529e11e3d2bb4f6": {
+      "email": "vijaydental2026@gmail.com",
+      "expires_at": 1795710203593
+    },
+    "vdsess_ac7af1b305e244aa05ca3754667e184ef6ce5058d8667ef995d48b01603dfee4": {
+      "email": "vijaydental2026@gmail.com",
+      "expires_at": 1795710999129
+    },
+    "vdsess_345a17cc87b8b479fdba0a1cc945435f8e15ca19eb32875117a8a03dcacbf3fd": {
+      "email": "vijaydental2026@gmail.com",
+      "expires_at": 1795711020215
+    },
+    "vdsess_93298651f5270e954e6964416edb68c2d348cd3cbf1d235450442dcdeb7cd134": {
+      "email": "vijaydental2026@gmail.com",
+      "expires_at": 1795711349789
+    }
+  }
+}

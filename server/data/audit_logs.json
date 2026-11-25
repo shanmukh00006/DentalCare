@@ -1,0 +1,79 @@
+[
+  {
+    "id": "log-1795624949793-2gr00l",
+    "timestamp": "2026-11-25T16:42:29.793Z",
+    "action": "LOGIN_SUCCESS",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Administrator logged in successfully"
+  },
+  {
+    "id": "log-1795624926740-5svlwh",
+    "timestamp": "2026-11-25T16:42:06.740Z",
+    "action": "LOGIN_FAILED",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Incorrect password attempt"
+  },
+  {
+    "id": "log-1795624915598-a5b1gh",
+    "timestamp": "2026-11-25T16:41:55.598Z",
+    "action": "LOGIN_FAILED",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Incorrect password attempt"
+  },
+  {
+    "id": "log-1795624620244-j0qi5m",
+    "timestamp": "2026-11-25T16:37:00.244Z",
+    "action": "APPOINTMENT_UPDATED",
+    "user": "Clinic Admin",
+    "details": "OP #VDC-2026-106 status changed to in_dental_chair (Chair: Dental Chair 1)"
+  },
+  {
+    "id": "log-1795624620217-nz4yte",
+    "timestamp": "2026-11-25T16:37:00.217Z",
+    "action": "LOGIN_SUCCESS",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Administrator logged in successfully"
+  },
+  {
+    "id": "log-1795624599131-ein2j5",
+    "timestamp": "2026-11-25T16:36:39.131Z",
+    "action": "LOGIN_SUCCESS",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Administrator logged in successfully"
+  },
+  {
+    "id": "log-1795624555723-gi4eem",
+    "timestamp": "2026-11-25T16:35:55.723Z",
+    "action": "LOGIN_FAILED",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Incorrect password attempt"
+  },
+  {
+    "id": "log-1795624555694-t487zy",
+    "timestamp": "2026-11-25T16:35:55.694Z",
+    "action": "APPOINTMENT_BOOKED",
+    "user": "Test Patient Addanki",
+    "details": "OP Token #VDC-2026-106 booked for General Consultation & Oral Health Checkup with Any Available Specialist (Dr. Jaganmohanarao / Dr. Kilaru Gayathri) on Tomorrow (Tue, 24 Nov) @ 10:30 AM (booked)"
+  },
+  {
+    "id": "log-1795623803595-k6toe1",
+    "timestamp": "2026-11-25T16:23:23.595Z",
+    "action": "LOGIN_SUCCESS",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Administrator logged in successfully"
+  },
+  {
+    "id": "log-1795623797120-ina1qw",
+    "timestamp": "2026-11-25T16:23:17.120Z",
+    "action": "LOGIN_FAILED",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Incorrect password attempt"
+  },
+  {
+    "id": "log-1795623791925-tfoodn",
+    "timestamp": "2026-11-25T16:23:11.926Z",
+    "action": "LOGIN_SUCCESS",
+    "user": "vijaydental2026@gmail.com",
+    "details": "Administrator logged in successfully"
+  }
+]
