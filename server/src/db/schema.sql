@@ -212,3 +212,11 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE INDEX IF NOT EXISTS idx_otp_mobile ON otp_codes(mobile);
+
+-- 18. Rate Limits Table (Serverless-safe persistent rate limiting)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 1,
+  reset_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at);

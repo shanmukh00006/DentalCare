@@ -10,29 +10,33 @@ export function hashPassword(password: string, salt: string): string {
   return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
 }
 
-export function seedDatabase(): void {
+export async function seedDatabase(): Promise<void> {
   console.log('🌱 [SEED] Starting database seeding...');
 
   // Ensure migrations are executed first
-  runMigrations();
+  await runMigrations();
 
-  transaction(() => {
-    // 1. Seed Admin User (From Environment Variables - No hardcoded credentials in production)
+  await transaction(async () => {
+    // 1. Seed Admin User (From Environment Variables only - Zero hardcoded credentials)
     const adminEmail = process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com';
-    const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD || 'VijayDental@2026';
+    const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD;
 
-    const existingAdmin = queryOne('SELECT id FROM admin_users WHERE email = ?', [adminEmail]);
-    if (!existingAdmin) {
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
-      const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
+    if (adminInitialPassword) {
+      const existingAdmin = await queryOne('SELECT id FROM admin_users WHERE email = ?', [adminEmail]);
+      if (!existingAdmin) {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+        const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
-      execute(
-        `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
-         VALUES (?, ?, ?, 'admin', 1)`,
-        [adminId, adminEmail, passwordHash]
-      );
-      console.log(`✅ [SEED] Initialized administrator account: ${adminEmail}`);
+        await execute(
+          `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
+           VALUES (?, ?, ?, 'admin', 1)`,
+          [adminId, adminEmail, passwordHash]
+        );
+        console.log(`✅ [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
+      }
+    } else {
+      console.log('ℹ️ [SEED] ADMIN_INITIAL_PASSWORD not supplied in environment; admin account initialization skipped.');
     }
 
     // 2. Seed Resident Doctors (Strict clinic credentials from Section 1)
@@ -58,9 +62,9 @@ export function seedDatabase(): void {
     ];
 
     for (const doc of doctors) {
-      const exists = queryOne('SELECT id FROM doctors WHERE id = ?', [doc.id]);
+      const exists = await queryOne('SELECT id FROM doctors WHERE id = ?', [doc.id]);
       if (!exists) {
-        execute(
+        await execute(
           `INSERT INTO doctors (id, name, qualification, experience_years, specialty, email, bio, is_active)
            VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
           [doc.id, doc.name, doc.qualification, doc.experience_years, doc.specialty, doc.email, doc.bio]
@@ -137,9 +141,9 @@ export function seedDatabase(): void {
     ];
 
     for (const tr of treatments) {
-      const exists = queryOne('SELECT id FROM treatments WHERE id = ?', [tr.id]);
+      const exists = await queryOne('SELECT id FROM treatments WHERE id = ?', [tr.id]);
       if (!exists) {
-        execute(
+        await execute(
           `INSERT INTO treatments (id, name, slug, short_desc, full_desc, is_default, is_core)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [tr.id, tr.name, tr.slug, tr.short_desc, tr.full_desc, tr.is_default, tr.is_core]
@@ -175,9 +179,9 @@ export function seedDatabase(): void {
     ];
 
     for (const sch of schedules) {
-      const exists = queryOne('SELECT id FROM clinic_schedules WHERE id = ?', [sch.id]);
+      const exists = await queryOne('SELECT id FROM clinic_schedules WHERE id = ?', [sch.id]);
       if (!exists) {
-        execute(
+        await execute(
           `INSERT INTO clinic_schedules (id, day_of_week, shift, start_time, end_time, slot_duration_minutes, is_active)
            VALUES (?, ?, ?, ?, ?, 30, 1)`,
           [sch.id, sch.day, sch.shift, sch.start, sch.end]
@@ -188,9 +192,9 @@ export function seedDatabase(): void {
 
     // 5. Ensure OP Token counter for current year
     const currentYear = new Date().getFullYear();
-    const tokenCounter = queryOne('SELECT year FROM op_token_counters WHERE year = ?', [currentYear]);
+    const tokenCounter = await queryOne('SELECT year FROM op_token_counters WHERE year = ?', [currentYear]);
     if (!tokenCounter) {
-      execute('INSERT INTO op_token_counters (year, last_number) VALUES (?, 100)', [currentYear]);
+      await execute('INSERT INTO op_token_counters (year, last_number) VALUES (?, 100)', [currentYear]);
       console.log(`✅ [SEED] Initialized OP token counter for ${currentYear} starting at 100.`);
     }
   });
@@ -199,12 +203,11 @@ export function seedDatabase(): void {
 }
 
 // Direct execution support
-if (process.argv[1] && process.argv[1].endsWith('seed.ts')) {
-  try {
-    seedDatabase();
-    process.exit(0);
-  } catch (err) {
-    console.error('❌ [SEED] Failed to seed database:', err);
-    process.exit(1);
-  }
+if (process.argv[1] && (process.argv[1].endsWith('seed.ts') || process.argv[1].endsWith('seed.js'))) {
+  seedDatabase()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error('❌ [SEED] Failed to seed database:', err);
+      process.exit(1);
+    });
 }
