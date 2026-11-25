@@ -8,13 +8,14 @@ export class AppointmentController {
   static async book(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = BookAppointmentSchema.parse(req.body);
-      const appointment = AppointmentService.bookAppointment(validated);
+      const appointment = await AppointmentService.bookAppointment(validated);
 
       res.status(201).json({
         success: true,
-        message: appointment.is_custom_timing || appointment.is_urgent
-          ? `Your custom request #${appointment.op_token} has been received and queued for specialist approval.`
-          : `Appointment #${appointment.op_token} confirmed successfully!`,
+        message:
+          appointment.is_custom_timing || appointment.is_urgent
+            ? `Your custom request #${appointment.op_token} has been received and queued for specialist approval.`
+            : `Appointment #${appointment.op_token} confirmed successfully!`,
         appointment,
       });
     } catch (err) {
@@ -28,7 +29,7 @@ export class AppointmentController {
       const dateStr = (req.query.date as string) || '';
       const dayOfWeek = req.query.day_of_week ? Number(req.query.day_of_week) : new Date().getDay();
 
-      const slots = AppointmentService.getAvailableSlots(doctorId, dateStr, dayOfWeek);
+      const slots = await AppointmentService.getAvailableSlots(doctorId, dateStr, dayOfWeek);
       res.json({ success: true, slots });
     } catch (err) {
       next(err);
@@ -38,7 +39,7 @@ export class AppointmentController {
   static async getByToken(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const token = req.params.token;
-      const appointment = queryOne(
+      const appointment = await queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
          FROM appointments a
@@ -63,7 +64,7 @@ export class AppointmentController {
   static async downloadPDF(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const token = req.params.token;
-      const appointment = queryOne<any>(
+      const appointment = await queryOne<any>(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
          FROM appointments a

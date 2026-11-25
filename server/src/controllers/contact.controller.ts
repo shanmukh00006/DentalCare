@@ -5,7 +5,7 @@ import { execute } from '../db/index.js';
 import { logAudit } from '../middleware/audit.middleware.js';
 
 export class ContactController {
-  static submit(req: Request, res: Response, next: NextFunction): void {
+  static async submit(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = ContactMessageSchema.parse(req.body);
 
@@ -19,19 +19,22 @@ export class ContactController {
       }
 
       const id = `msg_${crypto.randomBytes(8).toString('hex')}`;
-      const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+      const ip =
+        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+        req.socket.remoteAddress ||
+        null;
 
-      execute(
+      await execute(
         `INSERT INTO contact_messages (id, name, mobile, email, message, ip_address)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [id, validated.name, `+91${validated.mobile}`, validated.email || null, validated.message, ip || null]
+        [id, validated.name, `+91${validated.mobile}`, validated.email || null, validated.message, ip]
       );
 
-      logAudit('CONTACT_MESSAGE_RECEIVED', validated.name, `Message from +91${validated.mobile}`, req);
+      await logAudit('CONTACT_MESSAGE_RECEIVED', validated.name, `Message from +91${validated.mobile}`, req);
 
       res.status(201).json({
         success: true,
-        message: 'Thank you! Your inquiry has been sent directly to Vijay\'s Dental Care clinic administration.',
+        message: "Thank you! Your inquiry has been sent directly to Vijay's Dental Care clinic administration.",
       });
     } catch (err) {
       next(err);

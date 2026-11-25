@@ -21,7 +21,7 @@ export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   // Extract token from HttpOnly cookie or Authorization header
   const token = req.cookies?.vdc_session || req.headers.authorization?.replace(/^Bearer\s+/i, '');
 
@@ -36,7 +36,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const tokenHash = hashSessionToken(token);
 
   // Look up session in database
-  const sessionRecord = queryOne<{
+  const sessionRecord = await queryOne<{
     session_id: string;
     expires_at: string;
     user_id: string;
@@ -62,7 +62,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   // Check expiration
   const expiresAt = new Date(sessionRecord.expires_at).getTime();
   if (expiresAt < Date.now()) {
-    execute('DELETE FROM admin_sessions WHERE id = ?', [sessionRecord.session_id]);
+    await execute('DELETE FROM admin_sessions WHERE id = ?', [sessionRecord.session_id]);
     res.status(401).json({
       success: false,
       error: 'Session expired. Please log in again.',

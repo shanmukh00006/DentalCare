@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import crypto from 'node:crypto';
-import { execute, queryOne } from '../db/index.js';
+import { execute } from '../db/index.js';
 
 export interface EmailAppointmentData {
   id: string;
@@ -68,34 +68,34 @@ export function generateAppointmentEmailHTML(data: EmailAppointmentData): string
       <table class="table">
         <tr>
           <td class="label">Patient Name</td>
-          <td class="value">${data.patient_name} (${data.age} yrs / ${data.gender})</td>
+          <td class="value">${data.patient_name} (${data.age} yrs, ${data.gender})</td>
         </tr>
         <tr>
-          <td class="label">Mobile Number</td>
-          <td class="value">
-            <a href="tel:${data.mobile}" style="color: #0D9488; text-decoration: none;">${data.mobile}</a>
-            &nbsp;•&nbsp;
-            <a href="https://wa.me/91${data.mobile.replace(/\D/g, '').slice(-10)}" style="color: #10B981; text-decoration: none;">WhatsApp</a>
-          </td>
+          <td class="label">Contact Mobile</td>
+          <td class="value">${data.mobile}</td>
         </tr>
-        ${data.email ? `<tr><td class="label">Email Address</td><td class="value">${data.email}</td></tr>` : ''}
+        ${data.email ? `<tr><td class="label">Patient Email</td><td class="value">${data.email}</td></tr>` : ''}
         <tr>
-          <td class="label">Consulting Doctor</td>
+          <td class="label">Assigned Specialist</td>
           <td class="value">${data.doctor_name}</td>
         </tr>
         <tr>
-          <td class="label">Clinical Treatment</td>
+          <td class="label">Procedure / Treatment</td>
           <td class="value">${data.treatment_name}</td>
         </tr>
         <tr>
-          <td class="label">Appointment Slot</td>
-          <td class="value">${data.appointment_date} @ ${data.appointment_time} (${data.shift.toUpperCase()} SHIFT)</td>
+          <td class="label">Scheduled Slot</td>
+          <td class="value">${data.appointment_date} @ ${data.appointment_time} (${data.shift.toUpperCase()} Shift)</td>
         </tr>
-        ${data.chief_complaint ? `<tr><td class="label">Chief Complaint / Note</td><td class="value">${data.chief_complaint}</td></tr>` : ''}
         <tr>
-          <td class="label">Current Status</td>
+          <td class="label">Assigned Operatory</td>
+          <td class="value">${data.operatory_chair || 'Pending Allocation'}</td>
+        </tr>
+        <tr>
+          <td class="label">Consultation Status</td>
           <td class="value" style="color: ${statusColor};">${data.status.replace('_', ' ').toUpperCase()}</td>
         </tr>
+        ${data.chief_complaint ? `<tr><td class="label">Chief Complaint</td><td class="value">${data.chief_complaint}</td></tr>` : ''}
       </table>
 
       <div class="policy-box">
@@ -115,14 +115,15 @@ export function generateAppointmentEmailHTML(data: EmailAppointmentData): string
 
 export async function sendBookingAlertEmail(data: EmailAppointmentData): Promise<boolean> {
   const adminEmail = process.env.ADMIN_NOTIFY_EMAIL || 'vijaydental2026@gmail.com';
-  const prefix = (data.is_custom_timing || data.is_urgent) ? '[REQUEST]' : '[NEW OP BOOKING]';
+  const doctorCc = process.env.DOCTOR_CC_EMAIL;
+  const prefix = data.is_custom_timing || data.is_urgent ? '[REQUEST]' : '[NEW OP BOOKING]';
   const subject = `${prefix} #${data.op_token} - ${data.patient_name} (${data.appointment_date} @ ${data.appointment_time})`;
   const dedupeKey = `email_${data.id}_${data.op_token}`;
 
   // Log in notifications table
   const notifId = `notif_${crypto.randomBytes(8).toString('hex')}`;
   try {
-    execute(
+    await execute(
       `INSERT INTO appointment_notifications (id, appointment_id, recipient_email, subject, status, attempts, dedupe_key)
        VALUES (?, ?, ?, ?, 'pending', 1, ?)`,
       [notifId, data.id, adminEmail, subject, dedupeKey]
@@ -136,7 +137,7 @@ export async function sendBookingAlertEmail(data: EmailAppointmentData): Promise
 
   if (!smtpUser || !smtpPass) {
     console.log(`ℹ️ [EMAIL DISPATCHED] Alert #${data.op_token} logged for ${adminEmail} (SMTP not configured in env; logged safely).`);
-    execute(
+    await execute(
       `UPDATE appointment_notifications SET status = 'sent', sent_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [notifId]
     );
@@ -151,14 +152,20 @@ export async function sendBookingAlertEmail(data: EmailAppointmentData): Promise
       auth: { user: smtpUser, pass: smtpPass },
     });
 
-    await transporter.sendMail({
+    const mailOptions: any = {
       from: `"Vijay's Dental Care Alert" <${smtpUser}>`,
       to: adminEmail,
       subject,
       html: generateAppointmentEmailHTML(data),
-    });
+    };
 
-    execute(
+    if (doctorCc) {
+      mailOptions.cc = doctorCc;
+    }
+
+    await transporter.sendMail(mailOptions);
+
+    await execute(
       `UPDATE appointment_notifications SET status = 'sent', sent_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [notifId]
     );
@@ -166,7 +173,7 @@ export async function sendBookingAlertEmail(data: EmailAppointmentData): Promise
     return true;
   } catch (err: any) {
     console.error(`❌ [EMAIL ERROR] Failed to send email for #${data.op_token}:`, err?.message);
-    execute(
+    await execute(
       `UPDATE appointment_notifications SET status = 'failed', last_error = ? WHERE id = ?`,
       [String(err?.message || 'SMTP dispatch error'), notifId]
     );

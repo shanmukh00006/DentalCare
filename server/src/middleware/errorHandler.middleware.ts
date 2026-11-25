@@ -22,10 +22,11 @@ export function errorHandler(
     return;
   }
 
-  // Handle SQLite / SQL constraint collisions or slot conflict
+  // Handle SQLite / PostgreSQL constraint collisions or slot conflict
   const errMessage = String(err?.message || '');
   if (
     err?.code === 'SLOT_ALREADY_BOOKED' ||
+    err?.code === '23505' ||
     errMessage.includes('UNIQUE constraint failed') ||
     errMessage.includes('idx_unique_active_slot') ||
     errMessage.includes('already reserved')

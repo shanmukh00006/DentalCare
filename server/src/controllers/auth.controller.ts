@@ -3,12 +3,15 @@ import { LoginSchema, ChangePasswordSchema } from '../validators/auth.validator.
 import { AuthService } from '../services/auth.service.js';
 
 export class AuthController {
-  static login(req: Request, res: Response, next: NextFunction): void {
+  static async login(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = LoginSchema.parse(req.body);
-      const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+      const ip =
+        (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+        req.socket.remoteAddress ||
+        '127.0.0.1';
 
-      const result = AuthService.loginAdmin(validated.email, validated.password, ip);
+      const result = await AuthService.loginAdmin(validated.email, validated.password, ip);
 
       if (!result.success || !result.token) {
         res.status(401).json({
@@ -19,9 +22,10 @@ export class AuthController {
       }
 
       // Secure, HttpOnly, SameSite cookie
+      const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       res.cookie('vdc_session', result.token, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure: isSecure,
         sameSite: 'strict',
         maxAge: 24 * 60 * 60 * 1000, // 24 hours
         path: '/',
@@ -29,20 +33,20 @@ export class AuthController {
 
       res.json({
         success: true,
-        message: 'Welcome to Vijay\'s Dental Care Administration Command',
+        message: "Welcome to Vijay's Dental Care Administration Command",
         user: result.user,
-        token: result.token, // Also return in body for mobile/bearer clients
+        token: result.token, // Also return in body for bearer clients
       });
     } catch (err) {
       next(err);
     }
   }
 
-  static logout(req: Request, res: Response, next: NextFunction): void {
+  static async logout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const token = req.cookies?.vdc_session || req.headers.authorization?.replace(/^Bearer\s+/i, '');
       if (token) {
-        AuthService.logout(token);
+        await AuthService.logout(token);
       }
       res.clearCookie('vdc_session', { path: '/' });
       res.json({ success: true, message: 'Logged out successfully.' });
@@ -63,14 +67,14 @@ export class AuthController {
     });
   }
 
-  static changePassword(req: Request, res: Response, next: NextFunction): void {
+  static async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {
         res.status(401).json({ success: false, error: 'Authentication required.' });
         return;
       }
       const validated = ChangePasswordSchema.parse(req.body);
-      const result = AuthService.changePassword(req.user.id, validated.current_password, validated.new_password);
+      const result = await AuthService.changePassword(req.user.id, validated.current_password, validated.new_password);
 
       if (!result.success) {
         res.status(400).json({ success: false, error: result.error });

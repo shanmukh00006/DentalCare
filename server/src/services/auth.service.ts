@@ -5,13 +5,17 @@ import { hashSessionToken, AuthenticatedUser } from '../middleware/auth.middlewa
 import { logAudit } from '../middleware/audit.middleware.js';
 
 export class AuthService {
-  static loginAdmin(email: string, passwordPlain: string, ip?: string): {
+  static async loginAdmin(
+    email: string,
+    passwordPlain: string,
+    ip?: string
+  ): Promise<{
     success: boolean;
     token?: string;
     user?: AuthenticatedUser;
     error?: string;
-  } {
-    const user = queryOne<{
+  }> {
+    const user = await queryOne<{
       id: string;
       email: string;
       password_hash: string;
@@ -20,7 +24,7 @@ export class AuthService {
     }>('SELECT * FROM admin_users WHERE email = ?', [email.toLowerCase().trim()]);
 
     if (!user) {
-      logAudit('LOGIN_FAILED', email, 'Unknown administrator email attempt');
+      await logAudit('LOGIN_FAILED', email, 'Unknown administrator email attempt', ip);
       return { success: false, error: 'Invalid administrator credentials.' };
     }
 
@@ -31,7 +35,7 @@ export class AuthService {
 
     const computed = hashPassword(passwordPlain, salt);
     if (computed !== storedHash) {
-      logAudit('LOGIN_FAILED', email, 'Incorrect password attempt');
+      await logAudit('LOGIN_FAILED', email, 'Incorrect password attempt', ip);
       return { success: false, error: 'Invalid administrator credentials.' };
     }
 
@@ -41,13 +45,13 @@ export class AuthService {
     const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-    execute(
+    await execute(
       `INSERT INTO admin_sessions (id, user_id, token_hash, expires_at)
        VALUES (?, ?, ?, ?)`,
       [sessionId, user.id, tokenHash, expiresAt]
     );
 
-    logAudit('LOGIN_SUCCESS', user.email, 'Administrator logged in successfully');
+    await logAudit('LOGIN_SUCCESS', user.email, 'Administrator logged in successfully', ip);
 
     return {
       success: true,
@@ -61,22 +65,26 @@ export class AuthService {
     };
   }
 
-  static logout(token: string): boolean {
+  static async logout(token: string): Promise<boolean> {
     if (!token) return true;
     const tokenHash = hashSessionToken(token);
-    const session = queryOne<{ email: string }>(
+    const session = await queryOne<{ email: string }>(
       'SELECT u.email FROM admin_sessions s JOIN admin_users u ON s.user_id = u.id WHERE s.token_hash = ?',
       [tokenHash]
     );
-    execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash]);
+    await execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash]);
     if (session) {
-      logAudit('LOGOUT', session.email, 'Administrator session terminated');
+      await logAudit('LOGOUT', session.email, 'Administrator session terminated');
     }
     return true;
   }
 
-  static changePassword(userId: string, currentPass: string, newPass: string): { success: boolean; error?: string } {
-    const user = queryOne<{ password_hash: string; email: string }>(
+  static async changePassword(
+    userId: string,
+    currentPass: string,
+    newPass: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const user = await queryOne<{ password_hash: string; email: string }>(
       'SELECT password_hash, email FROM admin_users WHERE id = ?',
       [userId]
     );
@@ -90,12 +98,12 @@ export class AuthService {
     const newSalt = crypto.randomBytes(16).toString('hex');
     const newHash = `${newSalt}:${hashPassword(newPass, newSalt)}`;
 
-    execute(
+    await execute(
       `UPDATE admin_users SET password_hash = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [newHash, userId]
     );
 
-    logAudit('PASSWORD_CHANGED', user.email, 'Administrator updated password');
+    await logAudit('PASSWORD_CHANGED', user.email, 'Administrator updated password');
     return { success: true };
   }
 }

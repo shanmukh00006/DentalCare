@@ -25,11 +25,11 @@ export class AppointmentService {
   /**
    * Book a clinical appointment atomically with strict concurrency validation
    */
-  static bookAppointment(input: BookAppointmentInput): any {
-    return transaction(() => {
+  static async bookAppointment(input: BookAppointmentInput): Promise<any> {
+    return transaction(async () => {
       // 1. Idempotency Check
       if (input.idempotency_key) {
-        const existing = queryOne(
+        const existing = await queryOne(
           `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                   d.name as doctor_name, t.name as treatment_name
            FROM appointments a
@@ -45,13 +45,13 @@ export class AppointmentService {
       // 2. Resolve "Any Available Doctor" (both perform all 6 procedures)
       let resolvedDoctorId = input.doctor_id;
       if (resolvedDoctorId === 'first-available' || resolvedDoctorId === 'any-available') {
-        const doctors = query<{ id: string }>(
+        const doctors = await query<{ id: string }>(
           'SELECT id FROM doctors WHERE is_active = 1 ORDER BY id ASC'
         );
-        
+
         let assigned = false;
         for (const doc of doctors) {
-          const conflict = queryOne(
+          const conflict = await queryOne(
             `SELECT id FROM appointments 
              WHERE doctor_id = ? AND appointment_date = ? AND appointment_time = ?
              AND status NOT IN ('cancelled', 'rejected')`,
@@ -70,7 +70,7 @@ export class AppointmentService {
 
       // 3. Strict Concurrency Double-Booking Check
       if (!input.is_custom_timing) {
-        const conflict = queryOne(
+        const conflict = await queryOne(
           `SELECT id FROM appointments 
            WHERE doctor_id = ? AND appointment_date = ? AND appointment_time = ?
            AND status NOT IN ('cancelled', 'rejected')`,
@@ -86,7 +86,7 @@ export class AppointmentService {
 
       // 4. Create or Reuse Patient Record
       const formattedMobile = `+91${input.mobile.replace(/\D/g, '').slice(-10)}`;
-      let patient = queryOne<{ id: string }>(
+      let patient = await queryOne<{ id: string }>(
         'SELECT id FROM patients WHERE mobile = ?',
         [formattedMobile]
       );
@@ -94,14 +94,14 @@ export class AppointmentService {
       let patientId: string;
       if (patient) {
         patientId = patient.id;
-        execute(
+        await execute(
           `UPDATE patients SET name = ?, age = ?, gender = ?, email = ?, updated_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
           [input.patient_name.trim(), input.age, input.gender, input.email || null, patientId]
         );
       } else {
         patientId = `pat_${crypto.randomBytes(8).toString('hex')}`;
-        execute(
+        await execute(
           `INSERT INTO patients (id, name, mobile, age, gender, email)
            VALUES (?, ?, ?, ?, ?, ?)`,
           [patientId, input.patient_name.trim(), formattedMobile, input.age, input.gender, input.email || null]
@@ -109,13 +109,13 @@ export class AppointmentService {
       }
 
       // 5. Generate Atomic OP Token: VDC-{YEAR}-{NNN}
-      const opToken = generateOPToken();
+      const opToken = await generateOPToken();
       const appointmentId = `app_${crypto.randomBytes(8).toString('hex')}`;
       const initialStatus = (input.is_custom_timing || input.is_urgent) ? 'pending_approval' : 'booked';
       const chair = initialStatus === 'booked' ? 'Dental Chair 1' : 'Unassigned';
 
       // 6. Insert Appointment Record
-      execute(
+      await execute(
         `INSERT INTO appointments (
           id, op_token, patient_id, doctor_id, treatment_id, appointment_date, appointment_time,
           shift, status, booking_source, is_custom_timing, is_urgent, operatory_chair,
@@ -141,14 +141,14 @@ export class AppointmentService {
       );
 
       // 7. Insert Initial Status History Trail
-      execute(
+      await execute(
         `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
          VALUES (?, ?, NULL, ?, 'Patient Online Desk', 'Appointment booked through web portal')`,
         [`hist_${crypto.randomBytes(8).toString('hex')}`, appointmentId, initialStatus]
       );
 
       // 8. Fetch complete hydrated record
-      const fullRecord = queryOne(
+      const fullRecord = await queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
          FROM appointments a
@@ -187,24 +187,27 @@ export class AppointmentService {
   /**
    * Admin Walk-in Admission
    */
-  static createWalkIn(input: {
-    patient_name: string;
-    mobile: string;
-    age: number;
-    gender: 'Male' | 'Female' | 'Other';
-    email?: string;
-    doctor_id: string;
-    treatment_id: string;
-    appointment_date: string;
-    appointment_time: string;
-    shift: 'morning' | 'evening';
-    operatory_chair?: string;
-    chief_complaint?: string;
-    is_urgent?: boolean;
-  }, adminActor: string): any {
-    return transaction(() => {
+  static async createWalkIn(
+    input: {
+      patient_name: string;
+      mobile: string;
+      age: number;
+      gender: 'Male' | 'Female' | 'Other';
+      email?: string;
+      doctor_id: string;
+      treatment_id: string;
+      appointment_date: string;
+      appointment_time: string;
+      shift: 'morning' | 'evening';
+      operatory_chair?: string;
+      chief_complaint?: string;
+      is_urgent?: boolean;
+    },
+    adminActor: string
+  ): Promise<any> {
+    return transaction(async () => {
       const formattedMobile = `+91${input.mobile.replace(/\D/g, '').slice(-10)}`;
-      let patient = queryOne<{ id: string }>(
+      let patient = await queryOne<{ id: string }>(
         'SELECT id FROM patients WHERE mobile = ?',
         [formattedMobile]
       );
@@ -212,22 +215,22 @@ export class AppointmentService {
       let patientId: string;
       if (patient) {
         patientId = patient.id;
-        execute(
+        await execute(
           `UPDATE patients SET name = ?, age = ?, gender = ?, email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
           [input.patient_name.trim(), input.age, input.gender, input.email || null, patientId]
         );
       } else {
         patientId = `pat_${crypto.randomBytes(8).toString('hex')}`;
-        execute(
+        await execute(
           `INSERT INTO patients (id, name, mobile, age, gender, email) VALUES (?, ?, ?, ?, ?, ?)`,
           [patientId, input.patient_name.trim(), formattedMobile, input.age, input.gender, input.email || null]
         );
       }
 
-      const opToken = generateOPToken();
+      const opToken = await generateOPToken();
       const appointmentId = `app_${crypto.randomBytes(8).toString('hex')}`;
 
-      execute(
+      await execute(
         `INSERT INTO appointments (
           id, op_token, patient_id, doctor_id, treatment_id, appointment_date, appointment_time,
           shift, status, booking_source, is_urgent, operatory_chair, chief_complaint
@@ -247,13 +250,13 @@ export class AppointmentService {
         ]
       );
 
-      execute(
+      await execute(
         `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
          VALUES (?, ?, NULL, 'checked_in', ?, 'Admitted as in-clinic walk-in patient')`,
         [`hist_${crypto.randomBytes(8).toString('hex')}`, appointmentId, adminActor]
       );
 
-      logAudit('WALK_IN_ADMITTED', adminActor, `Admitted walk-in #${opToken} for ${input.patient_name}`);
+      await logAudit('WALK_IN_ADMITTED', adminActor, `Admitted walk-in #${opToken} for ${input.patient_name}`);
 
       return queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
@@ -271,15 +274,15 @@ export class AppointmentService {
   /**
    * Update Status with full history tracking
    */
-  static updateStatus(
+  static async updateStatus(
     id: string,
     newStatus: string,
     changedBy: string,
     chair?: string,
     notes?: string
-  ): any {
-    return transaction(() => {
-      const current = queryOne<{ status: string; op_token: string }>(
+  ): Promise<any> {
+    return transaction(async () => {
+      const current = await queryOne<{ status: string; op_token: string }>(
         'SELECT status, op_token FROM appointments WHERE id = ?',
         [id]
       );
@@ -288,18 +291,18 @@ export class AppointmentService {
       const chairUpdate = chair ? ', operatory_chair = ?' : '';
       const params = chair ? [newStatus, chair, id] : [newStatus, id];
 
-      execute(
+      await execute(
         `UPDATE appointments SET status = ? ${chairUpdate}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
         params
       );
 
-      execute(
+      await execute(
         `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [`hist_${crypto.randomBytes(8).toString('hex')}`, id, current.status, newStatus, changedBy, notes || null]
       );
 
-      logAudit('STATUS_UPDATED', changedBy, `Updated #${current.op_token} to ${newStatus}`);
+      await logAudit('STATUS_UPDATED', changedBy, `Updated #${current.op_token} to ${newStatus}`);
 
       return queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
@@ -317,15 +320,15 @@ export class AppointmentService {
   /**
    * Get available slots for a given doctor and date based on clinic schedules
    */
-  static getAvailableSlots(doctorId: string, dateStr: string, dayOfWeek: number): any {
+  static async getAvailableSlots(doctorId: string, dateStr: string, dayOfWeek: number): Promise<any> {
     // 1. Fetch schedules for this day of week
-    const schedules = query<{ shift: string; start_time: string; end_time: string; slot_duration_minutes: number }>(
+    const schedules = await query<{ shift: string; start_time: string; end_time: string; slot_duration_minutes: number }>(
       'SELECT shift, start_time, end_time, slot_duration_minutes FROM clinic_schedules WHERE day_of_week = ? AND is_active = 1',
       [dayOfWeek]
     );
 
     // 2. Fetch booked appointments for this date
-    const bookedSlots = query<{ appointment_time: string; doctor_id: string }>(
+    const bookedSlots = await query<{ appointment_time: string; doctor_id: string }>(
       `SELECT appointment_time, doctor_id FROM appointments 
        WHERE appointment_date = ? AND status NOT IN ('cancelled', 'rejected')`,
       [dateStr]
@@ -380,8 +383,8 @@ export class AppointmentService {
   /**
    * Sanitized CSV Export preventing formula injection
    */
-  static exportCSV(): string {
-    const records = query<any>(
+  static async exportCSV(): Promise<string> {
+    const records = await query<any>(
       `SELECT a.op_token, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
               d.name as doctor_name, t.name as treatment_name, a.appointment_date, a.appointment_time,
               a.shift, a.status, a.operatory_chair, a.booking_source, a.chief_complaint, a.created_at

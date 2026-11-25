@@ -12,7 +12,7 @@ export class AdminController {
   /**
    * Get filtered appointments queue
    */
-  static getAppointments(req: Request, res: Response, next: NextFunction): void {
+  static async getAppointments(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const search = (req.query.search as string)?.trim() || '';
       const doctorId = (req.query.doctor_id as string) || '';
@@ -50,7 +50,7 @@ export class AdminController {
 
       const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-      const appointments = query(
+      const appointments = await query(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
          FROM appointments a
@@ -71,46 +71,46 @@ export class AdminController {
   /**
    * 6 Operational KPIs
    */
-  static getKPIStats(req: Request, res: Response, next: NextFunction): void {
+  static async getKPIStats(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       // 1. Total records
-      const totalRecords = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM appointments')?.count || 0;
+      const totalRecords = (await queryOne<{ count: number }>('SELECT COUNT(*) as count FROM appointments'))?.count || 0;
 
       // 2. Waiting Lounge
-      const waitingLounge = queryOne<{ count: number }>(
+      const waitingLounge = (await queryOne<{ count: number }>(
         "SELECT COUNT(*) as count FROM appointments WHERE status = 'waiting_lounge'"
-      )?.count || 0;
+      ))?.count || 0;
 
       // 3. In Dental Chair
-      const inDentalChair = queryOne<{ count: number }>(
+      const inDentalChair = (await queryOne<{ count: number }>(
         "SELECT COUNT(*) as count FROM appointments WHERE status = 'in_chair'"
-      )?.count || 0;
+      ))?.count || 0;
 
       // 4. Completed
-      const completed = queryOne<{ count: number }>(
+      const completed = (await queryOne<{ count: number }>(
         "SELECT COUNT(*) as count FROM appointments WHERE status = 'completed'"
-      )?.count || 0;
+      ))?.count || 0;
 
       // 5. Pending Custom/Urgent Requests
-      const pendingRequests = queryOne<{ count: number }>(
+      const pendingRequests = (await queryOne<{ count: number }>(
         "SELECT COUNT(*) as count FROM appointments WHERE status = 'pending_approval' OR (is_custom_timing = 1 AND status NOT IN ('completed', 'cancelled', 'rejected'))"
-      )?.count || 0;
+      ))?.count || 0;
 
       // 6. Total Upcoming / Booked
-      const totalUpcoming = queryOne<{ count: number }>(
+      const totalUpcoming = (await queryOne<{ count: number }>(
         "SELECT COUNT(*) as count FROM appointments WHERE status IN ('booked', 'checked_in', 'waiting_lounge')"
-      )?.count || 0;
+      ))?.count || 0;
 
       res.json({
         success: true,
         stats: {
-          todayTotal: totalUpcoming + completed + inDentalChair,
-          totalUpcoming,
-          waitingLounge,
-          inDentalChair,
-          completed,
-          pendingRequests,
-          totalRecords,
+          todayTotal: Number(totalUpcoming) + Number(completed) + Number(inDentalChair),
+          totalUpcoming: Number(totalUpcoming),
+          waitingLounge: Number(waitingLounge),
+          inDentalChair: Number(inDentalChair),
+          completed: Number(completed),
+          pendingRequests: Number(pendingRequests),
+          totalRecords: Number(totalRecords),
         },
       });
     } catch (err) {
@@ -121,13 +121,13 @@ export class AdminController {
   /**
    * 1-Click Status Update with History Trail
    */
-  static updateStatus(req: Request, res: Response, next: NextFunction): void {
+  static async updateStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id;
       const validated = UpdateStatusSchema.parse(req.body);
       const actor = req.user?.email || 'Clinic Admin';
 
-      const updated = AppointmentService.updateStatus(
+      const updated = await AppointmentService.updateStatus(
         id,
         validated.status,
         actor,
@@ -149,12 +149,12 @@ export class AdminController {
   /**
    * Walk-In Admission
    */
-  static createWalkIn(req: Request, res: Response, next: NextFunction): void {
+  static async createWalkIn(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = WalkInAppointmentSchema.parse(req.body);
       const actor = req.user?.email || 'Clinic Reception';
 
-      const appointment = AppointmentService.createWalkIn(validated, actor);
+      const appointment = await AppointmentService.createWalkIn(validated, actor);
 
       res.status(201).json({
         success: true,
@@ -169,14 +169,14 @@ export class AdminController {
   /**
    * Approve Custom / Urgent Request
    */
-  static approveCustomRequest(req: Request, res: Response, next: NextFunction): void {
+  static async approveCustomRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id;
       const validated = ApproveCustomRequestSchema.parse(req.body);
       const actor = req.user?.email || 'Clinic Specialist';
 
-      const appointment = transaction(() => {
-        const current = queryOne<{ op_token: string; patient_id: string }>(
+      const appointment = await transaction(async () => {
+        const current = await queryOne<{ op_token: string; patient_id: string }>(
           'SELECT op_token, patient_id FROM appointments WHERE id = ?',
           [id]
         );
@@ -192,7 +192,7 @@ export class AdminController {
         if (validated.doctor_id) params.push(validated.doctor_id);
         params.push(id);
 
-        execute(
+        await execute(
           `UPDATE appointments 
            SET status = 'booked', appointment_date = ?, appointment_time = ?, shift = ?,
                operatory_chair = ? ${doctorUpdate}, updated_at = CURRENT_TIMESTAMP
@@ -200,7 +200,7 @@ export class AdminController {
           params
         );
 
-        execute(
+        await execute(
           `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
            VALUES (?, ?, 'pending_approval', 'booked', ?, ?)`,
           [
@@ -211,7 +211,7 @@ export class AdminController {
           ]
         );
 
-        logAudit('CUSTOM_REQUEST_APPROVED', actor, `Approved custom request #${current.op_token}`);
+        await logAudit('CUSTOM_REQUEST_APPROVED', actor, `Approved custom request #${current.op_token}`);
 
         return queryOne(
           `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
@@ -243,13 +243,13 @@ export class AdminController {
   /**
    * Reject Custom Request
    */
-  static rejectCustomRequest(req: Request, res: Response, next: NextFunction): void {
+  static async rejectCustomRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const id = req.params.id;
       const notes = (req.body.notes as string) || 'Slot could not be accommodated.';
       const actor = req.user?.email || 'Clinic Specialist';
 
-      const updated = AppointmentService.updateStatus(id, 'rejected', actor, undefined, notes);
+      const updated = await AppointmentService.updateStatus(id, 'rejected', actor, undefined, notes);
       if (!updated) {
         res.status(404).json({ success: false, error: 'Appointment not found.' });
         return;
@@ -268,11 +268,11 @@ export class AdminController {
   /**
    * Export Sanitized CSV
    */
-  static exportCSV(req: Request, res: Response, next: NextFunction): void {
+  static async exportCSV(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const csvContent = AppointmentService.exportCSV();
+      const csvContent = await AppointmentService.exportCSV();
       const actor = req.user?.email || 'Clinic Admin';
-      logAudit('EXPORT_CSV', actor, 'Exported patient appointments queue to CSV');
+      await logAudit('EXPORT_CSV', actor, 'Exported patient appointments queue to CSV');
 
       const dateStr = new Date().toISOString().split('T')[0];
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');

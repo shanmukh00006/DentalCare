@@ -4,14 +4,17 @@ import { app } from '../index.js';
 import { runMigrations } from '../db/migrate.js';
 import { seedDatabase } from '../db/seed.js';
 import { generateAppointmentPDF } from '../services/pdf.service.js';
-
 import { execute } from '../db/index.js';
 
-beforeAll(() => {
-  runMigrations();
-  seedDatabase();
-  execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15')");
-  execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '98888%'");
+const TEST_ADMIN_PASSWORD = 'TestAdminPassword123!';
+
+beforeAll(async () => {
+  process.env.ADMIN_INITIAL_PASSWORD = TEST_ADMIN_PASSWORD;
+  await runMigrations();
+  await execute("DELETE FROM admin_users WHERE email = 'vijaydental2026@gmail.com'");
+  await seedDatabase();
+  await execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15')");
+  await execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '98888%'");
 });
 
 describe("Vijay's Dental Care API Suite", () => {
@@ -124,12 +127,12 @@ describe("Vijay's Dental Care API Suite", () => {
       });
     expect(failRes.status).toBe(401);
 
-    // Correct password
+    // Correct password from environment
     const successRes = await request(app)
       .post('/api/auth/login')
       .send({
         email: 'vijaydental2026@gmail.com',
-        password: 'VijayDental@2026',
+        password: TEST_ADMIN_PASSWORD,
       });
     expect(successRes.status).toBe(200);
     expect(successRes.body.token).toBeDefined();
@@ -155,5 +158,31 @@ describe("Vijay's Dental Care API Suite", () => {
 
     expect(buffer).toBeInstanceOf(Buffer);
     expect(buffer.slice(0, 4).toString('utf-8')).toBe('%PDF');
+  });
+
+  it('SECURITY TEST: Unauthenticated requests to /api/admin/* endpoints are blocked (401)', async () => {
+    const resAppointments = await request(app).get('/api/admin/appointments');
+    expect(resAppointments.status).toBe(401);
+
+    const resStats = await request(app).get('/api/admin/stats');
+    expect(resStats.status).toBe(401);
+
+    const resWalkIn = await request(app).post('/api/admin/walkin').send({});
+    expect(resWalkIn.status).toBe(401);
+  });
+
+  it('SECURITY TEST: Patient isolation prevents ID enumeration and requires OP Token', async () => {
+    // Request without OP token is rejected to prevent phone-based enumeration
+    const noTokenRes = await request(app)
+      .post('/api/patient/appointments')
+      .send({ mobile: '9848012345' });
+    expect(noTokenRes.status).toBe(400);
+
+    // Request with mismatched token returns 0 records
+    const wrongTokenRes = await request(app)
+      .post('/api/patient/appointments')
+      .send({ mobile: '9848012345', op_token: 'VDC-2099-999' });
+    expect(wrongTokenRes.status).toBe(200);
+    expect(wrongTokenRes.body.count).toBe(0);
   });
 });
