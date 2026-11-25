@@ -1,30 +1,22 @@
 {
-  "name": "dental-hospital-demo",
+  "name": "vijays-dental-care-suite",
+  "version": "1.0.0",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "description": "VIJAY'S DENTAL CARE — Advanced Dental Care & Implant Centre Enterprise Web Platform",
+  "workspaces": [
+    "client",
+    "server"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:client": "npm run dev --workspace=client",
+    "dev:server": "npm run dev --workspace=server",
+    "build": "npm run build --workspace=server && npm run build --workspace=client",
+    "test": "npm run test --workspace=server && npm run test --workspace=client",
+    "typecheck": "npm run typecheck --workspace=server && npm run typecheck --workspace=client",
+    "db:seed": "npm run db:seed --workspace=server"
   },
   "devDependencies": {
-    "@types/nodemailer": "^8.0.2",
-    "@vitejs/plugin-react": "^6.3.0",
-    "autoprefixer": "^10.7.0",
-    "postcss": "^8.5.33",
-    "tailwindcss": "^3.4.17",
-    "typescript": "~7.0.2",
-    "vite": "^8.3.6"
-  },
-  "dependencies": {
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "canvas-confetti": "^1.9.4",
-    "lucide-react": "^1.78.0",
-    "nodemailer": "^10.6.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "concurrently": "^9.1.2"
   }
 }

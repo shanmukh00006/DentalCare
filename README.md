@@ -1,166 +1,154 @@
-# 🦷 VIJAY'S DENTAL CARE — Advanced Dental Care & Implant Centre
+# VIJAY'S DENTAL CARE — Advanced Dental Care & Implant Centre
+### Enterprise Clinical Suite & Multi-Doctor Appointment Management System
 
-> **Premium Clinical Web Suite & Live Appointment Management Platform**  
-> Serving Addanki and surrounding regions in Andhra Pradesh with verified clinical excellence, pain-free dental procedures, and modern healthcare workflows.
-
-[![Vite](https://img.shields.io/badge/Vite-6.x-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![React](https://img.shields.io/badge/React-19.x-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.x-38B2AC?style=flat&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-18.3-61dafb.svg)](https://reactjs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-20.x%20%7C%2022.x-green.svg)](https://nodejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-6.1-646CFF.svg)](https://vitejs.dev/)
+[![SQLite](https://img.shields.io/badge/SQLite-WAL%20Mode-003B57.svg)](https://sqlite.org/)
+[![Vitest](https://img.shields.io/badge/Vitest-Passing-green.svg)](https://vitest.dev/)
 
 ---
 
-## 🏥 Hospital Overview
+## 🏥 Hospital Overview & Clinic Identity
 
-* **Clinic Name:** VIJAY'S DENTAL CARE
-* **Address:** Bunglow Road, Opposite Sri Chaitanya School, NSP Colony, Addanki, Andhra Pradesh – 523201
-* **Helpline & Emergency:** `+91 95509 54235`
-* **WhatsApp Chat:** `+91 95509 54235`
-* **Operating Hours:**
-  * **Monday to Saturday (Morning):** `09:00 AM – 02:00 PM`
-  * **Monday to Saturday (Evening):** `05:00 PM – 08:00 PM`
-  * **Sunday:** `09:00 AM – 01:00 PM` *(Evening closed)*
-* **Billing Policy:** ₹0 Online Advance — 100% In-Clinic Payment (Cash, UPI, Card) at Reception.
+**VIJAY'S DENTAL CARE** is a premier dental healthcare facility and advanced implant centre located in Addanki, Bapatla District, Andhra Pradesh. The clinic is equipped with state-of-the-art diagnostic operatory chairs, digital radiograph imaging, and strict Class-B autoclave sterilization protocols.
+
+- **Clinic Name:** VIJAY'S DENTAL CARE
+- **Address:** Bunglow Road, Opposite Sri Chaitanya School, NSP Colony, Addanki, Andhra Pradesh 523201, India
+- **Emergency / Reception Phone:** `+91 95509 54235`
+- **WhatsApp Support:** `+91 95509 54235` ([wa.me/919550954235](https://wa.me/919550954235))
+- **Public / Doctor Contact Email:** `drjaganmohanvelaga@gmail.com`
+- **Administrative Login Email:** `vijaydental2026@gmail.com`
+- **Administrative Notification Inbox:** `vijaydental2026@gmail.com`
+- **Official Google Maps Navigation:** [Directions to Vijay's Dental Care, Addanki](https://www.google.com/maps/dir/?api=1&destination=Bunglow+road,+opp.+sri+chaitanya+school,+NSP+Colony,+Addanki,+Andhra+Pradesh+523201)
+- **Payment Policy:** ₹0 Online Advance — 100% In-Clinic Payment (Cash, UPI, GPay, PhonePe, Cards)
 
 ---
 
 ## 👨‍⚕️ Resident Dental Specialists
 
-Both resident doctors perform all core procedures and lead consultation chairs:
+Both resident doctors practice on-site and perform all clinical treatments:
 
-1. **Dr. Jaganmohanarao Velaga**
-   * **Qualification:** MDS (Orthodontics)
-   * **Clinical Experience:** 14+ Years in Addanki
-   * **Specialties:** Orthodontic Braces, Smile Alignment, Comprehensive Dental Surgery, Root Canal Treatment.
-   * **Public / Doctor Email:** `drjaganmohanvelaga@gmail.com`
+1. **Dr. Jaganmohanarao Velaga — MDS (Orthodontics), 14+ Years Clinical Experience**
+   - *Specialty:* Orthodontics and Comprehensive Dental Care
+   - *Email:* `drjaganmohanvelaga@gmail.com`
+   - *Bio:* An experienced dental specialist with more than 14 years of dedicated clinical practice in Addanki, providing comprehensive dental care, orthodontic corrections, and full mouth rehabilitations.
 
-2. **Dr. Kilaru Gayathri**
-   * **Qualification:** BDS (Dental Surgeon)
-   * **Clinical Experience:** 9+ Years of dedicated practice
-   * **Specialties:** Endodontic Root Canal Therapy, Aesthetic Crowns & Bridges, Periodontal Scaling, Family Dentistry.
+2. **Dr. Kilaru Gayathri — BDS (Dental Surgeon), 9+ Years Clinical Experience**
+   - *Specialty:* Dental Surgery and Comprehensive Family Dentistry
+   - *Bio:* An experienced dental surgeon with over nine years of dedicated clinical care at Vijay's Dental Care, specializing in root canal treatments, prosthetic crown rehabilitation, third molar surgical extractions, and preventative periodontal therapy.
 
 ---
 
-## 🚀 Key Platform Features
+## 🦷 Core Dental Treatments
 
-### 1. Dual-Experience Architecture
-* **Public Patient Portal:** Modern, WCAG-compliant responsive website inspired by high-trust clinical design standards (`/`, `/about`, `/doctors`, `/treatments`, `/contact`, `/book-appointment`).
-* **Private Doctor & Staff Command Portal:** Secure admin session (`/admin/login` & `/admin/dashboard`) with real-time operational statistics, queue progression, and walk-in admissions.
+The clinical catalog offers General Consultation as the default booking procedure plus 6 core treatments:
 
-### 2. Smart Slot-Based Booking Engine
-* **General Consultation as Default:** Patients are never forced to self-diagnose before consulting a doctor.
-* **Clinic Shift Synchronization:** Automated slot generation matching clinic hours (Mon–Sat 9AM–2PM & 5PM–8PM; Sun 9AM–1PM).
-* **Custom / Urgent Timing Request:** Option for patients who require specific appointments outside standard grid intervals (queued with `pending_approval`).
-* **5-Minute Temporary Slot Hold:** Interactive timer preventing simultaneous double-booking.
-
-### 3. Hospital-Grade Watermarked OP Slip
-* **Sequential Medical Token:** Transactional format: `VDC-{YEAR}-XXX` (e.g., `VDC-2026-104`).
-* **Watermark Insignia:** Clean centered hospital watermark (`opacity: 0.06`).
-* **Instant Export & Sharing:**
-  * 🖨️ Clean A4 `@media print` layout.
-  * 📄 Direct client-side PDF download.
-  * 💬 1-click WhatsApp share with pre-formatted appointment summary.
-
-### 4. Automated Backend Alerts
-* Dispatches formatted HTML OP booking notifications directly to the clinical administration inbox on every confirmation.
-
-### 5. Patient Health Portal (10-Digit OTP Verification)
-* Strict 10-digit Indian mobile number validation.
-* SMS OTP simulation banner for demo logins.
-* Patient dashboard displays past consultation history and downloadable watermarked OP slips.
-
-### 6. Full Clinical Queue Management
-* **Status Progression Pipeline:**
-  $$\text{Booked} \longrightarrow \text{Checked-In (Waiting Lounge)} \longrightarrow \text{In Dental Chair} \longrightarrow \text{Completed}$$
-* **Chair Management:** Allocates patients across *Dental Chair 1 (Operatory A)*, *Orthodontic Suite 2*, and emergency suites.
-* **1-Click Walk-In Entry:** Reception desk can admit unscheduled patients on the fly.
-* **CSV Reporting:** Complete data export for hospital records via `/api/admin/export-csv`.
+1. **General Consultation & Oral Health Checkup** *(Default Selection)* — Comprehensive oral examination, tooth chart assessment, and personalized treatment roadmap.
+2. **Root Canal Treatment (RCT)** — Painless single-sitting and multi-visit endodontic root canal therapy.
+3. **Orthodontic Braces** — Metal braces, tooth-colored ceramic brackets, and clear aligner options.
+4. **Crowns and Bridges** — Monolithic zirconia and layered ceramic restorations for damaged or missing teeth.
+5. **Dental Implants** — Medical-grade titanium implant solutions with permanent bio-integration.
+6. **Wisdom Tooth Extraction** — Atraumatic surgical removal of impacted or painful third molars.
+7. **Scaling and Root Planing** — Ultrasonic plaque/tartar cavitation and periodontal therapy.
 
 ---
 
-## 🛠️ Technology Stack
+## ⚙️ Architectural Highlights
 
-* **Frontend:** React 19, TypeScript, Tailwind CSS, Lucide Icons, Canvas Confetti.
-* **Routing:** React Router 7 (`react-router-dom`).
-* **Backend & API:** Custom Vite middleware HTTP server serving REST endpoints under `/api/*`.
-* **Database & Persistence:** File-backed transactional JSON engine (`server/data/appointments.json`, `admin.json`, `audit_logs.json`).
-* **Authentication:** PBKDF2 (SHA-512, 1000 iterations, 16-byte cryptographic salt) with bearer session tokens.
-* **Email Service:** Nodemailer SMTP transport with production environment fallbacks.
+- **100% Real Relational SQL Layer:** Built on embedded SQLite with WAL (Write-Ahead Logging) mode, foreign key enforcement, and transactional isolation. Zero JSON file storage.
+- **Atomic Annual OP Token Counter:** Generates hospital-grade outpatient tokens formatted as `VDC-{YEAR}-{COUNTER}` (e.g. `VDC-2026-101`), incremented atomically with zero risk of collision.
+- **Hardware-Level Concurrency Protection:** Unique compound SQL index `(doctor_id, appointment_date, appointment_time)` prevents double-booking under high parallel loads (verified with 20-request parallel load tests).
+- **Watermarked Outpatient (OP) Slip:** Official A4 hospital consultation slip featuring dual micro-watermarks, clinic barcode, QR navigation code, preparation instructions, and PDF download powered by PDFKit.
+- **Strict Indian Mobile Validation:** Enforces exact 10-digit mobile numbers starting with 6, 7, 8, or 9.
+- **Enterprise Security Middleware:** HTTP-only SameSite session cookies, rate-limiting on sensitive auth and booking endpoints, Helmet HTTP security headers, and structured audit logs.
+- **Private Doctor & Staff Command Portal:** Real-time queue manager (`booked` ➔ `waiting_lounge` ➔ `in_chair` ➔ `completed`), walk-in admission form, instant CSV export, and urgent timing approvals.
 
 ---
 
-## 📂 Project Structure
+## 📁 Repository Structure (Monorepo)
 
 ```
-├── public/                 # Static assets (Hospital logo, doctor portraits, signage)
-├── server/
-│   ├── api.ts              # REST API Router & Middleware endpoints
-│   ├── db.ts               # Transactional JSON storage, sequential token generator & PBKDF2 auth
-│   └── data/               # Persistent file-backed storage (appointments, admin, audit logs)
-├── src/
-│   ├── components/         # Reusable clinical UI components
-│   │   ├── Navbar.tsx             # Sticky header with helpline, timings & navigation
-│   │   ├── Footer.tsx             # 4-column clinical footer with Addanki address
-│   │   ├── BookingWizardModal.tsx # Multi-step visual slot booking engine
-│   │   ├── WatermarkedOPSlip.tsx  # Hospital-grade watermarked printable OP slip
-│   │   ├── AdminDashboard.tsx     # Operational queue command center
-│   │   ├── PatientPortalModal.tsx # 10-digit OTP patient login desk
-│   │   └── ...
-│   ├── pages/              # Routed pages (Home, About, Doctors, Treatments, Contact, Booking, Admin)
-│   ├── data/mockData.ts    # Verified clinic metadata, doctors, and treatments
-│   ├── types.ts            # TypeScript definitions (AppointmentRecord, QueuePatient, Doctor, etc.)
-│   ├── App.tsx             # Root router & global modal provider
-│   └── main.tsx            # Application entry point
-├── package.json
-├── tailwind.config.js
-├── tsconfig.json
-└── vite.config.ts          # Vite configuration with embedded API middleware
+DentalCare-/
+├── client/                     # Frontend Application (React 18 + Vite + Tailwind)
+│   ├── public/                 # Static assets (favicons, hospital emblems)
+│   ├── src/
+│   │   ├── components/         # Reusable UI components
+│   │   │   ├── booking/        # 4-Step Booking Engine & Slot Matrix
+│   │   │   ├── home/           # 10 Strictly ordered homepage sections
+│   │   │   ├── layout/         # Header, Footer, MobileStickyBar, ScrollToTop
+│   │   │   └── shared/         # Watermarked OP Slip & Modal overlays
+│   │   ├── constants/          # Fixed clinic identity, doctors & treatments
+│   │   ├── pages/              # 12 Patient & Admin application pages
+│   │   ├── services/           # Axios/Fetch API client layer
+│   │   ├── types/              # Unified TypeScript definitions
+│   │   ├── App.tsx             # Main router & modal state manager
+│   │   └── main.tsx            # Entry point with HelmetProvider
+│   └── package.json
+│
+├── server/                     # Backend REST API (Node.js LTS + Express + SQLite)
+│   ├── src/
+│   │   ├── controllers/        # Express route handlers
+│   │   ├── db/                 # SQL Schema, migrations & seed engine
+│   │   ├── middleware/         # Auth, RateLimiter, Audit & Error handling
+│   │   ├── routes/             # REST API endpoints
+│   │   ├── services/           # Business logic (Appointments, PDFKit, Auth, Mail)
+│   │   ├── validators/         # Zod request payload schemas
+│   │   ├── __tests__/          # Vitest integration and concurrency suite
+│   │   └── index.ts            # Application bootstrap & port binding
+│   └── package.json
+│
+├── docs/                       # Comprehensive Technical Documentation
+│   ├── DEPLOYMENT.md           # Production PM2, Nginx & SSL setup
+│   ├── ENV.md                  # Complete environment variable dictionary
+│   └── MAINTENANCE.md          # Backup, restore & operational runbooks
+│
+├── package.json                # Root npm workspaces manifest
+└── README.md                   # Project overview & quickstart
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Quickstart & Development
 
-### Prerequisites
-* **Node.js:** v18.0.0 or higher
-* **npm:** v9.0.0 or higher
-
-### Installation
+### 1. Install Dependencies
 ```bash
-# Clone the repository
-git clone https://github.com/shanmukh00006/DentalCare-.git
-
-# Navigate to project folder
-cd DentalCare-
-
-# Install dependencies
 npm install
 ```
 
-### Running the Application
+### 2. Initialize Database & Seed Baseline Records
 ```bash
-# Start the development server (Frontend + Backend API on port 5173)
+npm run db:seed
+```
+
+### 3. Start Development Servers
+Runs both backend (`http://localhost:5000`) and frontend (`http://localhost:5173`) concurrently:
+```bash
 npm run dev
 ```
-Open [http://localhost:5173](http://localhost:5173) in your browser.
 
-### Building for Production
+### 4. Run Automated Test Suite
+Executes unit tests, validation tests, and 20-thread concurrency simulations:
 ```bash
-# Run TypeScript type check and compile Vite bundle
+npm run test
+```
+
+### 5. Build for Production
+```bash
 npm run build
 ```
 
 ---
 
-## 🔐 Administrative Access
+## 🔒 Administrative Access
 
-* **Portal Route:** `http://localhost:5173/admin/login`
-* **Default Admin Email:** `vijaydental2026@gmail.com`
-* **Default Admin Password:** `VijayDental@2026`
+- **Login URL:** `/admin/login`
+- **Default Email:** `vijaydental2026@gmail.com`
+- **Initial Password:** `VijayDental@2026`
 
 ---
 
-## 📄 License
+## 📄 License & Attribution
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+Official software system engineered for **VIJAY'S DENTAL CARE**, Addanki, Andhra Pradesh. All clinical branding, doctor credentials, and treatment methodologies are verified clinic assets.

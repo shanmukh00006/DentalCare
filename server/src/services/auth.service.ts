@@ -1,0 +1,101 @@
+import crypto from 'node:crypto';
+import { execute, queryOne } from '../db/index.js';
+import { hashPassword } from '../db/seed.js';
+import { hashSessionToken, AuthenticatedUser } from '../middleware/auth.middleware.js';
+import { logAudit } from '../middleware/audit.middleware.js';
+
+export class AuthService {
+  static loginAdmin(email: string, passwordPlain: string, ip?: string): {
+    success: boolean;
+    token?: string;
+    user?: AuthenticatedUser;
+    error?: string;
+  } {
+    const user = queryOne<{
+      id: string;
+      email: string;
+      password_hash: string;
+      role: 'admin' | 'staff';
+      must_change_password: number;
+    }>('SELECT * FROM admin_users WHERE email = ?', [email.toLowerCase().trim()]);
+
+    if (!user) {
+      logAudit('LOGIN_FAILED', email, 'Unknown administrator email attempt');
+      return { success: false, error: 'Invalid administrator credentials.' };
+    }
+
+    const [salt, storedHash] = user.password_hash.split(':');
+    if (!salt || !storedHash) {
+      return { success: false, error: 'Authentication configuration error.' };
+    }
+
+    const computed = hashPassword(passwordPlain, salt);
+    if (computed !== storedHash) {
+      logAudit('LOGIN_FAILED', email, 'Incorrect password attempt');
+      return { success: false, error: 'Invalid administrator credentials.' };
+    }
+
+    // Generate secure session token
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(rawToken);
+    const sessionId = `sess_${crypto.randomBytes(8).toString('hex')}`;
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    execute(
+      `INSERT INTO admin_sessions (id, user_id, token_hash, expires_at)
+       VALUES (?, ?, ?, ?)`,
+      [sessionId, user.id, tokenHash, expiresAt]
+    );
+
+    logAudit('LOGIN_SUCCESS', user.email, 'Administrator logged in successfully');
+
+    return {
+      success: true,
+      token: rawToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        must_change_password: Boolean(user.must_change_password),
+      },
+    };
+  }
+
+  static logout(token: string): boolean {
+    if (!token) return true;
+    const tokenHash = hashSessionToken(token);
+    const session = queryOne<{ email: string }>(
+      'SELECT u.email FROM admin_sessions s JOIN admin_users u ON s.user_id = u.id WHERE s.token_hash = ?',
+      [tokenHash]
+    );
+    execute('DELETE FROM admin_sessions WHERE token_hash = ?', [tokenHash]);
+    if (session) {
+      logAudit('LOGOUT', session.email, 'Administrator session terminated');
+    }
+    return true;
+  }
+
+  static changePassword(userId: string, currentPass: string, newPass: string): { success: boolean; error?: string } {
+    const user = queryOne<{ password_hash: string; email: string }>(
+      'SELECT password_hash, email FROM admin_users WHERE id = ?',
+      [userId]
+    );
+    if (!user) return { success: false, error: 'User not found.' };
+
+    const [salt, storedHash] = user.password_hash.split(':');
+    if (hashPassword(currentPass, salt) !== storedHash) {
+      return { success: false, error: 'Current password does not match.' };
+    }
+
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    const newHash = `${newSalt}:${hashPassword(newPass, newSalt)}`;
+
+    execute(
+      `UPDATE admin_users SET password_hash = ?, must_change_password = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [newHash, userId]
+    );
+
+    logAudit('PASSWORD_CHANGED', user.email, 'Administrator updated password');
+    return { success: true };
+  }
+}

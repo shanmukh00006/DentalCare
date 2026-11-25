@@ -1,0 +1,675 @@
+import React, { useState, useEffect } from 'react';
+import { Helmet } from 'react-helmet-async';
+import { useNavigate, Link } from 'react-router-dom';
+import { 
+  Users, 
+  Clock, 
+  CheckCircle2, 
+  AlertTriangle, 
+  Calendar, 
+  Download, 
+  Search, 
+  LogOut, 
+  RefreshCw, 
+  Plus, 
+  Printer, 
+  Phone,
+  CreditCard,
+  Check,
+  X,
+  ShieldCheck,
+  ChevronRight,
+  Filter
+} from 'lucide-react';
+import { Appointment, AdminStats, AdminUser } from '../types';
+import { 
+  checkAdminSession, 
+  logoutAdmin, 
+  fetchAdminAppointments, 
+  fetchAdminKPIStats, 
+  updateAppointmentStatus, 
+  createWalkInAppointment,
+  approveCustomRequest,
+  rejectCustomRequest,
+  getCSVExportUrl,
+  getPDFDownloadUrl
+} from '../services/api';
+import { WatermarkedOPSlip } from '../components/shared/WatermarkedOPSlip';
+import { CLINIC_DETAILS, DOCTORS, TREATMENTS } from '../constants/clinic';
+
+export const AdminDashboardPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [currentUser, setCurrentUser] = useState<AdminUser | null>(null);
+  const [loadingAuth, setLoadingAuth] = useState(true);
+
+  // Dashboard Data State
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [loadingData, setLoadingData] = useState(false);
+
+  // Filters State
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [doctorFilter, setDoctorFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [customFilter, setCustomFilter] = useState(false);
+
+  // Modal States
+  const [selectedSlipAppointment, setSelectedSlipAppointment] = useState<Appointment | null>(null);
+  const [walkInModalOpen, setWalkInModalOpen] = useState(false);
+  const [approveModalOpen, setApproveModalOpen] = useState<Appointment | null>(null);
+
+  // Walk-in Form State
+  const [walkInData, setWalkInData] = useState({
+    patient_name: '',
+    mobile: '',
+    age: '',
+    gender: 'Male',
+    email: '',
+    doctor_id: 'dr-jaganmohanarao',
+    treatment_id: 'consultation',
+    appointment_date: new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }),
+    appointment_time: '10:00 AM',
+    shift: 'morning',
+    operatory_chair: 'Dental Chair 1',
+    chief_complaint: '',
+  });
+
+  // Verify Session on Load
+  useEffect(() => {
+    checkAdminSession()
+      .then((res) => {
+        if (res.authenticated) {
+          setCurrentUser(res.user);
+          loadDashboardData();
+        } else {
+          navigate('/admin/login');
+        }
+      })
+      .catch(() => {
+        navigate('/admin/login');
+      })
+      .finally(() => setLoadingAuth(false));
+  }, [navigate]);
+
+  const loadDashboardData = async () => {
+    setLoadingData(true);
+    try {
+      const [statsRes, appsRes] = await Promise.all([
+        fetchAdminKPIStats(),
+        fetchAdminAppointments({
+          search,
+          status: statusFilter,
+          doctor_id: doctorFilter,
+          date: dateFilter,
+          is_custom: customFilter,
+        }),
+      ]);
+      setStats(statsRes);
+      setAppointments(appsRes.appointments);
+    } catch (err) {
+      console.error('Failed to load dashboard data:', err);
+    } finally {
+      setLoadingData(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!loadingAuth) {
+      loadDashboardData();
+    }
+  }, [search, statusFilter, doctorFilter, dateFilter, customFilter]);
+
+  const handleLogout = async () => {
+    await logoutAdmin().catch(() => {});
+    sessionStorage.removeItem('vdc_admin_email');
+    sessionStorage.removeItem('vdc_admin_role');
+    navigate('/admin/login');
+  };
+
+  const handleStatusChange = async (id: string, newStatus: string, chair?: string) => {
+    try {
+      const res = await updateAppointmentStatus(id, newStatus, chair);
+      if (res.success) {
+        setAppointments((prev) =>
+          prev.map((app) => (app.id === id ? res.appointment : app))
+        );
+        fetchAdminKPIStats().then(setStats);
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update status');
+    }
+  };
+
+  const handleWalkInSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await createWalkInAppointment({
+        ...walkInData,
+        age: Number(walkInData.age),
+      });
+      if (res.success) {
+        setWalkInModalOpen(false);
+        setWalkInData({
+          patient_name: '',
+          mobile: '',
+          age: '',
+          gender: 'Male',
+          email: '',
+          doctor_id: 'dr-jaganmohanarao',
+          treatment_id: 'consultation',
+          appointment_date: new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }),
+          appointment_time: '10:00 AM',
+          shift: 'morning',
+          operatory_chair: 'Dental Chair 1',
+          chief_complaint: '',
+        });
+        loadDashboardData();
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to admit walk-in patient');
+    }
+  };
+
+  const handleApproveCustom = async (app: Appointment) => {
+    try {
+      const res = await approveCustomRequest(app.id, {
+        appointment_date: app.appointment_date,
+        appointment_time: app.appointment_time,
+        shift: app.shift,
+        operatory_chair: 'Dental Chair 1',
+      });
+      if (res.success) {
+        setApproveModalOpen(null);
+        loadDashboardData();
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Failed to approve custom request');
+    }
+  };
+
+  const handleRejectCustom = async (id: string) => {
+    const reason = prompt('Please enter reason for declining this custom timing request:');
+    if (!reason) return;
+    try {
+      await rejectCustomRequest(id, reason);
+      loadDashboardData();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to reject request');
+    }
+  };
+
+  if (loadingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-teal-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
+          <p className="text-xs font-bold text-slate-600">Verifying secure administrative session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <Helmet>
+        <title>Doctor & Staff Command Portal — {CLINIC_DETAILS.name}</title>
+      </Helmet>
+
+      <div className="min-h-screen bg-slate-100/70 pb-16">
+        
+        {/* Top Clinical Header */}
+        <div className="bg-[#0F2942] text-white px-4 sm:px-8 py-4 border-b border-slate-800">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-black text-lg">
+                V
+              </div>
+              <div>
+                <h1 className="text-lg font-black tracking-tight leading-none">
+                  VIJAY'S DENTAL CARE • CLINIC COMMAND
+                </h1>
+                <span className="text-[10px] text-teal-300 font-semibold block mt-0.5">
+                  Logged in as {currentUser?.email} ({currentUser?.role.toUpperCase()})
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Link
+                to="/"
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition"
+              >
+                Public Site
+              </Link>
+
+              <button
+                onClick={loadDashboardData}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+                title="Refresh Queue"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
+              </button>
+
+              <button
+                onClick={handleLogout}
+                className="px-3 py-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
+          
+          {/* 6 Operational KPI Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-slate-500 block">Total Patients</span>
+              <div className="text-2xl font-black text-[#0F2942] mt-1">{stats?.todayTotal || 0}</div>
+              <span className="text-[10px] text-teal-700 font-bold block mt-0.5">Active Clinic Load</span>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-teal-700 block">Scheduled Slots</span>
+              <div className="text-2xl font-black text-teal-700 mt-1">{stats?.totalUpcoming || 0}</div>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Booked & Confirmed</span>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-amber-700 block">Waiting Lounge</span>
+              <div className="text-2xl font-black text-amber-700 mt-1">{stats?.waitingLounge || 0}</div>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Checked-in Patients</span>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-indigo-700 block">In Dental Chair</span>
+              <div className="text-2xl font-black text-indigo-700 mt-1">{stats?.inDentalChair || 0}</div>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Active Procedures</span>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-emerald-700 block">Completed</span>
+              <div className="text-2xl font-black text-emerald-700 mt-1">{stats?.completed || 0}</div>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Consultations Done</span>
+            </div>
+
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-left">
+              <span className="text-[10px] font-black uppercase text-rose-700 block">Pending Custom</span>
+              <div className="text-2xl font-black text-rose-700 mt-1">{stats?.pendingRequests || 0}</div>
+              <span className="text-[10px] text-slate-500 block mt-0.5">Needs Approval</span>
+            </div>
+          </div>
+
+          {/* Action Strip: Search, Filters, Walk-In Button & CSV Export */}
+          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+              {/* Search Bar */}
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search by patient name, phone, or OP token..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                />
+              </div>
+
+              {/* Status Filter */}
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="">All Statuses</option>
+                <option value="booked">Booked</option>
+                <option value="waiting_lounge">Waiting Lounge</option>
+                <option value="in_chair">In Dental Chair</option>
+                <option value="completed">Completed</option>
+                <option value="pending_approval">Pending Approval</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+
+              {/* Doctor Filter */}
+              <select
+                value={doctorFilter}
+                onChange={(e) => setDoctorFilter(e.target.value)}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="">All Doctors</option>
+                {DOCTORS.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+
+              {/* Custom Filter Toggle */}
+              <button
+                type="button"
+                onClick={() => setCustomFilter(!customFilter)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
+                  customFilter
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                Pending Requests Only
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Walk-In Admission */}
+              <button
+                onClick={() => setWalkInModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-xs transition flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Admit Walk-In OP</span>
+              </button>
+
+              {/* Export CSV */}
+              <a
+                href={getCSVExportUrl()}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Appointments Queue Table */}
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden text-left">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-[#0F2942] text-white uppercase text-[10px] font-black tracking-wider">
+                  <tr>
+                    <th className="py-3.5 px-4">OP Token</th>
+                    <th className="py-3.5 px-4">Patient Name & Phone</th>
+                    <th className="py-3.5 px-4">Doctor</th>
+                    <th className="py-3.5 px-4">Treatment</th>
+                    <th className="py-3.5 px-4">Scheduled Slot</th>
+                    <th className="py-3.5 px-4">Status & Chair</th>
+                    <th className="py-3.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-slate-800">
+                  {appointments.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                        No appointments found matching your filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    appointments.map((app) => {
+                      const isPending = app.status === 'pending_approval';
+                      return (
+                        <tr key={app.id} className="hover:bg-slate-50/80 transition">
+                          {/* Token */}
+                          <td className="py-3.5 px-4 font-black text-[#0F2942]">
+                            #{app.op_token}
+                            {app.booking_source === 'walk_in' && (
+                              <span className="block text-[9px] text-amber-700 font-extrabold uppercase mt-0.5">
+                                Walk-In
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Patient */}
+                          <td className="py-3.5 px-4">
+                            <div className="font-extrabold text-slate-900">{app.patient_name}</div>
+                            <div className="text-[11px] text-slate-500 font-medium">
+                              {app.mobile} • {app.age}y / {app.gender}
+                            </div>
+                            {app.chief_complaint && (
+                              <div className="text-[10px] text-slate-400 italic truncate max-w-[200px]">
+                                "{app.chief_complaint}"
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Doctor */}
+                          <td className="py-3.5 px-4 font-bold text-slate-700">
+                            {app.doctor_name}
+                          </td>
+
+                          {/* Treatment */}
+                          <td className="py-3.5 px-4">
+                            <span className="font-bold text-teal-800">{app.treatment_name}</span>
+                          </td>
+
+                          {/* Slot */}
+                          <td className="py-3.5 px-4">
+                            <div className="font-extrabold text-slate-900">{app.appointment_date}</div>
+                            <div className="text-[11px] text-teal-700 font-bold">{app.appointment_time} ({app.shift})</div>
+                          </td>
+
+                          {/* Status & Chair */}
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              app.status === 'completed'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : app.status === 'in_chair'
+                                  ? 'bg-indigo-100 text-indigo-900 animate-pulse'
+                                  : app.status === 'waiting_lounge'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : app.status === 'pending_approval'
+                                      ? 'bg-rose-100 text-rose-900'
+                                      : 'bg-teal-100 text-teal-900'
+                            }`}>
+                              {app.status.replace('_', ' ')}
+                            </span>
+                            <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                              {app.operatory_chair || 'Dental Chair 1'}
+                            </div>
+                          </td>
+
+                          {/* 1-Click Status Actions */}
+                          <td className="py-3.5 px-4 text-right space-x-1">
+                            {/* If pending approval */}
+                            {isPending ? (
+                              <div className="inline-flex gap-1">
+                                <button
+                                  onClick={() => handleApproveCustom(app)}
+                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px]"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => handleRejectCustom(app.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                >
+                                  Decline
+                                </button>
+                              </div>
+                            ) : (
+                              /* 1-Click Status Progression Pipeline */
+                              <div className="inline-flex gap-1">
+                                {app.status === 'booked' && (
+                                  <button
+                                    onClick={() => handleStatusChange(app.id, 'waiting_lounge')}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10px]"
+                                  >
+                                    Check In
+                                  </button>
+                                )}
+
+                                {app.status === 'waiting_lounge' && (
+                                  <button
+                                    onClick={() => handleStatusChange(app.id, 'in_chair', 'Dental Chair 1')}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px]"
+                                  >
+                                    To Chair
+                                  </button>
+                                )}
+
+                                {app.status === 'in_chair' && (
+                                  <button
+                                    onClick={() => handleStatusChange(app.id, 'completed')}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]"
+                                  >
+                                    Complete
+                                  </button>
+                                )}
+
+                                <button
+                                  onClick={() => setSelectedSlipAppointment(app)}
+                                  className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                                  title="Print OP Slip"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        {/* Modal: View & Print OP Slip */}
+        {selectedSlipAppointment && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+            <div className="bg-white rounded-3xl max-w-3xl w-full p-6 space-y-4">
+              <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+                <h3 className="font-black text-sm text-[#0F2942]">Hospital OP Slip Preview</h3>
+                <button
+                  onClick={() => setSelectedSlipAppointment(null)}
+                  className="p-1 rounded-xl bg-slate-100 text-slate-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <WatermarkedOPSlip 
+                appointment={selectedSlipAppointment} 
+                onClose={() => setSelectedSlipAppointment(null)} 
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Walk-In Admission Desk */}
+        {walkInModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 text-left">
+              <div className="flex justify-between items-center pb-2 border-b border-slate-100">
+                <h3 className="font-black text-base text-[#0F2942]">In-Clinic Walk-In Admission Desk</h3>
+                <button
+                  onClick={() => setWalkInModalOpen(false)}
+                  className="p-1 rounded-xl bg-slate-100 text-slate-700"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleWalkInSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Patient Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={walkInData.patient_name}
+                    onChange={(e) => setWalkInData({ ...walkInData, patient_name: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">10-Digit Mobile *</label>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={10}
+                      value={walkInData.mobile}
+                      onChange={(e) => setWalkInData({ ...walkInData, mobile: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Age *</label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      max={120}
+                      value={walkInData.age}
+                      onChange={(e) => setWalkInData({ ...walkInData, age: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Doctor *</label>
+                    <select
+                      value={walkInData.doctor_id}
+                      onChange={(e) => setWalkInData({ ...walkInData, doctor_id: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    >
+                      {DOCTORS.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Procedure *</label>
+                    <select
+                      value={walkInData.treatment_id}
+                      onChange={(e) => setWalkInData({ ...walkInData, treatment_id: e.target.value })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    >
+                      {TREATMENTS.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Chief Complaint</label>
+                  <input
+                    type="text"
+                    value={walkInData.chief_complaint}
+                    onChange={(e) => setWalkInData({ ...walkInData, chief_complaint: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                    placeholder="e.g. Acute tooth pain"
+                  />
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWalkInModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black shadow-xs"
+                  >
+                    Admit to Queue
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+      </div>
+    </>
+  );
+};
