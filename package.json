@@ -2,6 +2,7 @@
   "name": "vijays-dental-care-suite",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "VIJAY'S DENTAL CARE — Advanced Dental Care & Implant Centre Enterprise Web Platform",
   "workspaces": [
     "client",
