@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { execute, query, queryOne, transaction, generateOPToken } from '../db/index.js';
-import { sendBookingAlertEmail } from './email.service.js';
+import { sendBookingNotificationEmails } from './email.service.js';
 import { logAudit } from '../middleware/audit.middleware.js';
 
 export interface BookAppointmentInput {
@@ -8,7 +8,7 @@ export interface BookAppointmentInput {
   mobile: string;
   age: number;
   gender: 'Male' | 'Female' | 'Other';
-  email?: string;
+  email: string;
   doctor_id: string;
   treatment_id: string;
   appointment_date: string;
@@ -25,8 +25,12 @@ export class AppointmentService {
   /**
    * Book a clinical appointment atomically with strict concurrency validation
    */
-  static async bookAppointment(input: BookAppointmentInput): Promise<any> {
-    return transaction(async () => {
+  static async bookAppointment(input: BookAppointmentInput, reqId = 'req_internal'): Promise<any> {
+    console.log(`\n🏥 [BOOKING_START] [REQ:${reqId}] Patient: ${input.patient_name}, Phone: ${input.mobile}, Slot: ${input.appointment_date} @ ${input.appointment_time}`);
+
+    const accessKey = crypto.randomBytes(16).toString('hex');
+
+    const appointment = await transaction(async () => {
       // 1. Idempotency Check
       if (input.idempotency_key) {
         const existing = await queryOne(
@@ -39,10 +43,13 @@ export class AppointmentService {
            WHERE a.idempotency_key = ?`,
           [input.idempotency_key]
         );
-        if (existing) return existing;
+        if (existing) {
+          console.log(`ℹ️ [IDEMPOTENCY_MATCH] [REQ:${reqId}] Returning existing appointment #${existing.op_token}`);
+          return existing;
+        }
       }
 
-      // 2. Resolve "Any Available Doctor" (both perform all 6 procedures)
+      // 2. Resolve "Any Available Doctor" (both resident doctors perform all 6 procedures)
       let resolvedDoctorId = input.doctor_id;
       if (resolvedDoctorId === 'first-available' || resolvedDoctorId === 'any-available') {
         const doctors = await query<{ id: string }>(
@@ -68,6 +75,8 @@ export class AppointmentService {
         }
       }
 
+      console.log(`🩺 [DOCTOR_RESOLVED] [REQ:${reqId}] Assigned Doctor ID: ${resolvedDoctorId}`);
+
       // 3. Strict Concurrency Double-Booking Check
       if (!input.is_custom_timing) {
         const conflict = await queryOne(
@@ -78,6 +87,7 @@ export class AppointmentService {
         );
 
         if (conflict) {
+          console.warn(`⚠️ [SLOT_CONFLICT] [REQ:${reqId}] Conflict on ${input.appointment_date} @ ${input.appointment_time}`);
           const err: any = new Error('This time slot is already reserved. Please select another slot.');
           err.code = 'SLOT_ALREADY_BOOKED';
           throw err;
@@ -97,16 +107,18 @@ export class AppointmentService {
         await execute(
           `UPDATE patients SET name = ?, age = ?, gender = ?, email = ?, updated_at = CURRENT_TIMESTAMP
            WHERE id = ?`,
-          [input.patient_name.trim(), input.age, input.gender, input.email || null, patientId]
+          [input.patient_name.trim(), input.age, input.gender, input.email.trim().toLowerCase(), patientId]
         );
       } else {
         patientId = `pat_${crypto.randomBytes(8).toString('hex')}`;
         await execute(
           `INSERT INTO patients (id, name, mobile, age, gender, email)
            VALUES (?, ?, ?, ?, ?, ?)`,
-          [patientId, input.patient_name.trim(), formattedMobile, input.age, input.gender, input.email || null]
+          [patientId, input.patient_name.trim(), formattedMobile, input.age, input.gender, input.email.trim().toLowerCase()]
         );
       }
+
+      console.log(`👤 [PATIENT_UPSERTED] [REQ:${reqId}] Patient ID: ${patientId}`);
 
       // 5. Generate Atomic OP Token: VDC-{YEAR}-{NNN}
       const opToken = await generateOPToken();
@@ -114,13 +126,15 @@ export class AppointmentService {
       const initialStatus = (input.is_custom_timing || input.is_urgent) ? 'pending_approval' : 'booked';
       const chair = initialStatus === 'booked' ? 'Dental Chair 1' : 'Unassigned';
 
-      // 6. Insert Appointment Record
+      console.log(`🎫 [TOKEN_GENERATED] [REQ:${reqId}] OP Token: #${opToken}, Status: ${initialStatus}`);
+
+      // 6. Insert Appointment Record with access_key
       await execute(
         `INSERT INTO appointments (
           id, op_token, patient_id, doctor_id, treatment_id, appointment_date, appointment_time,
           shift, status, booking_source, is_custom_timing, is_urgent, operatory_chair,
-          chief_complaint, notes, idempotency_key
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?, ?, ?)`,
+          chief_complaint, notes, access_key, idempotency_key
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'online', ?, ?, ?, ?, ?, ?, ?)`,
         [
           appointmentId,
           opToken,
@@ -136,6 +150,7 @@ export class AppointmentService {
           chair,
           input.chief_complaint || null,
           input.notes || null,
+          accessKey,
           input.idempotency_key || null,
         ]
       );
@@ -159,29 +174,46 @@ export class AppointmentService {
         [appointmentId]
       );
 
-      // 9. Asynchronously Dispatch Notification Email to Admin
-      sendBookingAlertEmail({
-        id: fullRecord.id,
-        op_token: fullRecord.op_token,
-        patient_name: fullRecord.patient_name,
-        mobile: fullRecord.mobile,
-        age: fullRecord.age,
-        gender: fullRecord.gender,
-        email: fullRecord.email,
-        doctor_name: fullRecord.doctor_name,
-        treatment_name: fullRecord.treatment_name,
-        appointment_date: fullRecord.appointment_date,
-        appointment_time: fullRecord.appointment_time,
-        shift: fullRecord.shift,
-        status: fullRecord.status,
-        is_custom_timing: Boolean(fullRecord.is_custom_timing),
-        is_urgent: Boolean(fullRecord.is_urgent),
-        chief_complaint: fullRecord.chief_complaint,
-        operatory_chair: fullRecord.operatory_chair,
-      }).catch((e) => console.error('Email dispatch error:', e));
-
       return fullRecord;
     });
+
+    console.log(`💾 [DB_COMMITTED] [REQ:${reqId}] Appointment #${appointment.op_token} committed to database.`);
+
+    // 9. Asynchronously Dispatch Notification Emails (Patient & Admin) with Timeout Guard
+    // Email failure must NEVER fail the booking response
+    try {
+      const emailPromise = sendBookingNotificationEmails({
+        id: appointment.id,
+        op_token: appointment.op_token,
+        patient_name: appointment.patient_name,
+        mobile: appointment.mobile,
+        age: appointment.age,
+        gender: appointment.gender,
+        email: appointment.email,
+        doctor_name: appointment.doctor_name,
+        treatment_name: appointment.treatment_name,
+        appointment_date: appointment.appointment_date,
+        appointment_time: appointment.appointment_time,
+        shift: appointment.shift,
+        status: appointment.status,
+        is_custom_timing: Boolean(appointment.is_custom_timing),
+        is_urgent: Boolean(appointment.is_urgent),
+        chief_complaint: appointment.chief_complaint,
+        operatory_chair: appointment.operatory_chair,
+        created_at: appointment.created_at,
+      });
+
+      const timeoutPromise = new Promise<{ patientDelivered: boolean; adminDelivered: boolean }>((_, reject) =>
+        setTimeout(() => reject(new Error('Email dispatch timed out after 3500ms')), 3500)
+      );
+
+      await Promise.race([emailPromise, timeoutPromise]);
+    } catch (e: any) {
+      console.warn(`⚠️ [EMAIL NON-BLOCKING NOTICE] [REQ:${reqId}] Email notification deferred/timed out:`, e?.message);
+    }
+
+    console.log(`✨ [BOOKING_COMPLETE] [REQ:${reqId}] Completed successfully for #${appointment.op_token}\n`);
+    return appointment;
   }
 
   /**
@@ -229,12 +261,13 @@ export class AppointmentService {
 
       const opToken = await generateOPToken();
       const appointmentId = `app_${crypto.randomBytes(8).toString('hex')}`;
+      const accessKey = crypto.randomBytes(16).toString('hex');
 
       await execute(
         `INSERT INTO appointments (
           id, op_token, patient_id, doctor_id, treatment_id, appointment_date, appointment_time,
-          shift, status, booking_source, is_urgent, operatory_chair, chief_complaint
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'checked_in', 'walk_in', ?, ?, ?)`,
+          shift, status, booking_source, is_urgent, operatory_chair, chief_complaint, access_key
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'checked_in', 'walk_in', ?, ?, ?, ?)`,
         [
           appointmentId,
           opToken,
@@ -247,16 +280,17 @@ export class AppointmentService {
           input.is_urgent ? 1 : 0,
           input.operatory_chair || 'Dental Chair 1',
           input.chief_complaint || null,
+          accessKey,
         ]
       );
 
       await execute(
         `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
-         VALUES (?, ?, NULL, 'checked_in', ?, 'Admitted as in-clinic walk-in patient')`,
+         VALUES (?, ?, NULL, 'checked_in', ?, 'Immediate walk-in admission at reception desk')`,
         [`hist_${crypto.randomBytes(8).toString('hex')}`, appointmentId, adminActor]
       );
 
-      await logAudit('WALK_IN_ADMITTED', adminActor, `Admitted walk-in #${opToken} for ${input.patient_name}`);
+      await logAudit('WALK_IN_CREATED', adminActor, `Admitted walk-in patient #${opToken} (${input.patient_name})`);
 
       return queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
@@ -272,28 +306,32 @@ export class AppointmentService {
   }
 
   /**
-   * Update Status with full history tracking
+   * Update clinical lifecycle status (checked-in, waiting lounge, in-chair, completed, cancelled, rejected)
    */
   static async updateStatus(
     id: string,
     newStatus: string,
     changedBy: string,
-    chair?: string,
-    notes?: string
+    notes?: string,
+    operatoryChair?: string
   ): Promise<any> {
     return transaction(async () => {
       const current = await queryOne<{ status: string; op_token: string }>(
         'SELECT status, op_token FROM appointments WHERE id = ?',
         [id]
       );
-      if (!current) return null;
 
-      const chairUpdate = chair ? ', operatory_chair = ?' : '';
-      const params = chair ? [newStatus, chair, id] : [newStatus, id];
+      if (!current) {
+        throw new Error('Appointment not found.');
+      }
 
       await execute(
-        `UPDATE appointments SET status = ? ${chairUpdate}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        params
+        `UPDATE appointments 
+         SET status = ?, 
+             operatory_chair = COALESCE(?, operatory_chair),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [newStatus, operatoryChair || null, id]
       );
 
       await execute(
@@ -304,7 +342,7 @@ export class AppointmentService {
 
       await logAudit('STATUS_UPDATED', changedBy, `Updated #${current.op_token} to ${newStatus}`);
 
-      return queryOne(
+      const updated = await queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
          FROM appointments a
@@ -314,6 +352,31 @@ export class AppointmentService {
          WHERE a.id = ?`,
         [id]
       );
+
+      // If approved from pending_approval to booked, send confirmation email
+      if (current.status === 'pending_approval' && newStatus === 'booked' && updated.email) {
+        sendBookingNotificationEmails({
+          id: updated.id,
+          op_token: updated.op_token,
+          patient_name: updated.patient_name,
+          mobile: updated.mobile,
+          age: updated.age,
+          gender: updated.gender,
+          email: updated.email,
+          doctor_name: updated.doctor_name,
+          treatment_name: updated.treatment_name,
+          appointment_date: updated.appointment_date,
+          appointment_time: updated.appointment_time,
+          shift: updated.shift,
+          status: updated.status,
+          is_custom_timing: false,
+          is_urgent: Boolean(updated.is_urgent),
+          chief_complaint: updated.chief_complaint,
+          operatory_chair: updated.operatory_chair,
+        }).catch(() => {});
+      }
+
+      return updated;
     });
   }
 

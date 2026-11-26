@@ -6,7 +6,7 @@ export interface Appointment {
   mobile: string;
   age: number;
   gender: 'Male' | 'Female' | 'Other';
-  email?: string;
+  email: string;
   doctor_id: string;
   doctor_name: string;
   treatment_id: string;
@@ -21,6 +21,7 @@ export interface Appointment {
   operatory_chair?: string;
   chief_complaint?: string;
   notes?: string;
+  access_key?: string;
   created_at: string;
   updated_at: string;
 }
@@ -53,7 +54,7 @@ export interface BookingFormData {
   mobile: string;
   age: number | '';
   gender: 'Male' | 'Female' | 'Other';
-  email?: string;
+  email: string;
   doctor_id: string;
   treatment_id: string;
   appointment_date: string;

@@ -15,8 +15,6 @@ import { TreatmentDetailPage } from './pages/TreatmentDetailPage';
 import { ContactPage } from './pages/ContactPage';
 import { BookingPage } from './pages/BookingPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
-import { PatientLoginPage } from './pages/PatientLoginPage';
-import { PatientAppointmentsPage } from './pages/PatientAppointmentsPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -83,10 +81,6 @@ export const App: React.FC = () => {
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/book-appointment" element={<BookingPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-
-          {/* Patient Portal Routes */}
-          <Route path="/patient/login" element={<PatientLoginPage />} />
-          <Route path="/patient/appointments" element={<PatientAppointmentsPage />} />
 
           {/* Admin Command Portal Routes */}
           <Route path="/admin/login" element={<AdminLoginPage />} />

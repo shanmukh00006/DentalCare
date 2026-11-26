@@ -53,7 +53,7 @@ export function generateAppointmentPDF(data: PDFAppointmentData): Promise<Buffer
       doc.fontSize(9.5);
       doc.font('Helvetica');
       doc.fillColor('#0D9488');
-      doc.text("ADVANCED DENTAL CARE & IMPLANT CENTRE", 60, 76);
+      doc.text("COMPREHENSIVE DENTAL CARE & ORTHODONTICS", 60, 76);
 
       doc.fontSize(8);
       doc.fillColor('#94A3B8');

@@ -7,6 +7,8 @@ export function errorHandler(
   res: Response,
   next: NextFunction
 ): void {
+  const reqId = req.id || 'req_unknown';
+
   // Handle Zod Validation Errors cleanly
   if (err instanceof ZodError) {
     const issues = err.issues.map((issue) => ({
@@ -14,10 +16,13 @@ export function errorHandler(
       message: issue.message,
     }));
 
+    console.warn(`⚠️ [VALIDATION REJECTED] [REQ:${reqId}]`, issues);
+
     res.status(400).json({
       success: false,
       error: issues[0]?.message || 'Invalid input data provided.',
       validationErrors: issues,
+      requestId: reqId,
     });
     return;
   }
@@ -31,18 +36,25 @@ export function errorHandler(
     errMessage.includes('idx_unique_active_slot') ||
     errMessage.includes('already reserved')
   ) {
+    console.warn(`⚠️ [SLOT CONFLICT] [REQ:${reqId}] Appointment slot double-booking blocked by DB constraint.`);
+
     res.status(409).json({
       success: false,
       error: 'This appointment slot was just reserved by another patient. Please pick another available time slot.',
       code: 'SLOT_ALREADY_BOOKED',
+      requestId: reqId,
     });
     return;
   }
 
-  console.error('❌ [SERVER ERROR]', err);
+  // Log full stack trace on the server side only
+  console.error(`❌ [SERVER ERROR] [REQ:${reqId}] ${req.method} ${req.originalUrl}`);
+  console.error(err?.stack || err);
 
+  // Return safe generic message plus requestId to client
   res.status(500).json({
     success: false,
-    error: 'An unexpected internal error occurred. Please try again or contact hospital reception.',
+    error: 'An unexpected internal error occurred while processing your request. Please try again or contact hospital reception at +91 95509 54235.',
+    requestId: reqId,
   });
 }

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "VIJAY'S DENTAL CARE — Advanced Dental Care & Implant Centre Enterprise Web Platform",
+  "description": "VIJAY'S DENTAL CARE — Comprehensive Dental Care & Orthodontics Web Platform",
   "workspaces": [
     "client",
     "server"

@@ -77,7 +77,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onOpenBookingModal }) => {
                   <div>
                     <h4 className="font-bold text-sm text-white">Strict Sterilization & Hygiene</h4>
                     <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
-                      Every diagnostic and surgical instrument undergoes multi-stage decontamination, ultrasonic cleaning, and high-pressure steam autoclave sterilization before use.
+                      Every diagnostic and surgical instrument undergoes strict autoclave sterilization protocols before each patient visit.
                     </p>
                   </div>
                 </div>

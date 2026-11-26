@@ -4,6 +4,7 @@ import { app } from '../index.js';
 import { runMigrations } from '../db/migrate.js';
 import { seedDatabase } from '../db/seed.js';
 import { generateAppointmentPDF } from '../services/pdf.service.js';
+import { generateICS } from '../services/calendar.service.js';
 import { execute } from '../db/index.js';
 
 const TEST_ADMIN_PASSWORD = 'TestAdminPassword123!';
@@ -18,11 +19,14 @@ beforeAll(async () => {
 });
 
 describe("Vijay's Dental Care API Suite", () => {
-  it('GET /api/health returns 200 and clinic identity', async () => {
+  it('GET /api/health returns 200, clinic identity, and active database connection', async () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
+    expect(res.body.status).toBe('healthy');
+    expect(res.body.database.connected).toBe(true);
     expect(res.body.hospital).toBe("VIJAY'S DENTAL CARE");
     expect(res.body.location).toBe("Addanki, Andhra Pradesh");
+    expect(res.body.requestId).toBeDefined();
   });
 
   it('GET /api/clinic/doctors returns 2 verified resident doctors', async () => {
@@ -40,7 +44,10 @@ describe("Vijay's Dental Care API Suite", () => {
     expect(res.body.treatments[0].slug).toBe('general-consultation');
   });
 
-  it('POST /api/appointments creates appointment with atomic OP token VDC-YYYY-XXX', async () => {
+  let bookedToken = '';
+  let bookedAccessKey = '';
+
+  it('POST /api/appointments creates appointment with atomic OP token VDC-YYYY-XXX and secure access_key', async () => {
     const currentYear = new Date().getFullYear();
     const res = await request(app)
       .post('/api/appointments')
@@ -62,6 +69,30 @@ describe("Vijay's Dental Care API Suite", () => {
     expect(res.body.success).toBe(true);
     expect(res.body.appointment.op_token).toMatch(new RegExp(`^VDC-${currentYear}-\\d{3}$`));
     expect(res.body.appointment.status).toBe('booked');
+    expect(res.body.appointment.access_key).toBeDefined();
+
+    bookedToken = res.body.appointment.op_token;
+    bookedAccessKey = res.body.appointment.access_key;
+  });
+
+  it('POST /api/appointments requires valid email address', async () => {
+    const res = await request(app)
+      .post('/api/appointments')
+      .send({
+        patient_name: 'No Email User',
+        mobile: '9848012345',
+        age: 30,
+        gender: 'Male',
+        doctor_id: 'dr-jaganmohanarao',
+        treatment_id: 'consultation',
+        appointment_date: '2026-11-30',
+        appointment_time: '10:30 AM',
+        shift: 'morning',
+        consent_privacy: true,
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.success).toBe(false);
   });
 
   it('POST /api/appointments rejects duplicate booking for same slot (Concurrency Lock)', async () => {
@@ -72,6 +103,7 @@ describe("Vijay's Dental Care API Suite", () => {
         mobile: '9123456789',
         age: 28,
         gender: 'Female',
+        email: 'duplicate@gmail.com',
         doctor_id: 'dr-jaganmohanarao',
         treatment_id: 'rct',
         appointment_date: '2026-11-30',
@@ -82,6 +114,7 @@ describe("Vijay's Dental Care API Suite", () => {
 
     expect(duplicateRes.status).toBe(409);
     expect(duplicateRes.body.success).toBe(false);
+    expect(duplicateRes.body.code).toBe('SLOT_ALREADY_BOOKED');
   });
 
   it('CONCURRENCY TEST: 20 simultaneous requests for the exact same slot -> exactly 1 succeeds (201) and 19 fail (409 Conflict)', async () => {
@@ -100,6 +133,7 @@ describe("Vijay's Dental Care API Suite", () => {
         .send({
           patient_name: `Concurrent Patient ${i + 1}`,
           mobile: `98888${String(10000 + i)}`,
+          email: `concurrent${i + 1}@gmail.com`,
           age: 25 + (i % 20),
           gender: i % 2 === 0 ? 'Male' : 'Female',
           ...slotTarget,
@@ -118,7 +152,6 @@ describe("Vijay's Dental Care API Suite", () => {
   });
 
   it('POST /api/auth/login succeeds with valid credentials and rejects wrong password', async () => {
-    // Wrong password
     const failRes = await request(app)
       .post('/api/auth/login')
       .send({
@@ -127,7 +160,6 @@ describe("Vijay's Dental Care API Suite", () => {
       });
     expect(failRes.status).toBe(401);
 
-    // Correct password from environment
     const successRes = await request(app)
       .post('/api/auth/login')
       .send({
@@ -139,7 +171,7 @@ describe("Vijay's Dental Care API Suite", () => {
     expect(successRes.body.user.email).toBe('vijaydental2026@gmail.com');
   });
 
-  it('generateAppointmentPDF produces valid A4 PDF buffer', async () => {
+  it('generateAppointmentPDF produces valid A4 PDF buffer with %PDF header', async () => {
     const buffer = await generateAppointmentPDF({
       op_token: 'VDC-2026-101',
       patient_name: 'Test Patient',
@@ -160,6 +192,40 @@ describe("Vijay's Dental Care API Suite", () => {
     expect(buffer.slice(0, 4).toString('utf-8')).toBe('%PDF');
   });
 
+  it('generateICS produces valid RFC 5545 iCalendar content', () => {
+    const ics = generateICS({
+      op_token: 'VDC-2026-101',
+      patient_name: 'Test Patient',
+      doctor_name: 'Dr. Jaganmohanarao Velaga',
+      treatment_name: 'Root Canal Treatment',
+      appointment_date: '2026-12-01',
+      appointment_time: '11:00 AM',
+    });
+
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('END:VCALENDAR');
+    expect(ics).toContain('BEGIN:VEVENT');
+    expect(ics).toContain("SUMMARY:Dental Consultation: Root Canal Treatment — Vijay's Dental Care");
+    expect(ics).toContain('LOCATION:Vijay\'s Dental Care');
+  });
+
+  it('SECURITY TEST: PDF download without key or mobile is blocked with 403 (Token enumeration defense)', async () => {
+    // Attempt unauthorized download by just guessing token
+    const blockedRes = await request(app).get(`/api/appointments/${bookedToken}/pdf`);
+    expect(blockedRes.status).toBe(403);
+    expect(blockedRes.body.code).toBe('UNAUTHORIZED_ACCESS');
+
+    // Authorized download with secret access_key succeeds
+    const keyRes = await request(app).get(`/api/appointments/${bookedToken}/pdf?key=${bookedAccessKey}`);
+    expect(keyRes.status).toBe(200);
+    expect(keyRes.headers['content-type']).toBe('application/pdf');
+
+    // Authorized download with matching mobile succeeds
+    const mobileRes = await request(app).get(`/api/appointments/${bookedToken}/pdf?mobile=9848012345`);
+    expect(mobileRes.status).toBe(200);
+    expect(mobileRes.headers['content-type']).toBe('application/pdf');
+  });
+
   it('SECURITY TEST: Unauthenticated requests to /api/admin/* endpoints are blocked (401)', async () => {
     const resAppointments = await request(app).get('/api/admin/appointments');
     expect(resAppointments.status).toBe(401);
@@ -171,18 +237,11 @@ describe("Vijay's Dental Care API Suite", () => {
     expect(resWalkIn.status).toBe(401);
   });
 
-  it('SECURITY TEST: Patient isolation prevents ID enumeration and requires OP Token', async () => {
-    // Request without OP token is rejected to prevent phone-based enumeration
-    const noTokenRes = await request(app)
+  it('RETIRED ENDPOINT TEST: Calling legacy /api/patient/* returns 404', async () => {
+    const patientRes = await request(app)
       .post('/api/patient/appointments')
       .send({ mobile: '9848012345' });
-    expect(noTokenRes.status).toBe(400);
-
-    // Request with mismatched token returns 0 records
-    const wrongTokenRes = await request(app)
-      .post('/api/patient/appointments')
-      .send({ mobile: '9848012345', op_token: 'VDC-2099-999' });
-    expect(wrongTokenRes.status).toBe(200);
-    expect(wrongTokenRes.body.count).toBe(0);
+    expect(patientRes.status).toBe(404);
+    expect(patientRes.body.code).toBe('ENDPOINT_RETIRED');
   });
 });

@@ -6,24 +6,17 @@ import dotenv from 'dotenv';
 import appointmentsRoutes from './routes/appointments.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
-import patientRoutes from './routes/patient.routes.js';
 import contactRoutes from './routes/contact.routes.js';
 import clinicRoutes from './routes/clinic.routes.js';
+import { requestIdMiddleware } from './middleware/requestId.middleware.js';
 import { globalApiLimiter } from './middleware/rateLimiter.middleware.js';
 import { errorHandler } from './middleware/errorHandler.middleware.js';
-import { runMigrations } from './db/migrate.js';
+import { isPostgres, queryOne } from './db/index.js';
 
 dotenv.config();
 
 export const app = express();
 const PORT = process.env.PORT || 5000;
-
-// Run schema migrations on startup
-if (process.env.NODE_ENV !== 'test') {
-  runMigrations().catch((err) => {
-    console.error('Failed to run startup migrations:', err);
-  });
-}
 
 // Security Headers via Helmet
 app.use(
@@ -56,6 +49,7 @@ app.use(
 );
 
 // Middleware
+app.use(requestIdMiddleware);
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(cookieParser());
@@ -63,23 +57,49 @@ app.use(cookieParser());
 // Global Rate Limiting (Database-backed for serverless consistency)
 app.use('/api', globalApiLimiter);
 
-// Health Endpoint
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'healthy',
+// Health Endpoint with Database Connectivity Verification
+app.get('/api/health', async (req, res) => {
+  let dbOk = false;
+  let dbEngine = isPostgres ? 'postgresql' : 'sqlite';
+
+  try {
+    const ping = await queryOne('SELECT 1 as alive');
+    dbOk = Boolean(ping && (ping.alive === 1 || ping.alive === '1'));
+  } catch (err: any) {
+    console.error('❌ [HEALTH PING FAILED]', err?.message);
+    dbOk = false;
+  }
+
+  const statusCode = dbOk ? 200 : 503;
+  res.status(statusCode).json({
+    status: dbOk ? 'healthy' : 'degraded',
+    database: {
+      connected: dbOk,
+      engine: dbEngine,
+    },
     hospital: "VIJAY'S DENTAL CARE",
     location: 'Addanki, Andhra Pradesh',
+    requestId: req.id,
     timestamp: new Date().toISOString(),
   });
 });
 
-// Mount Routes strictly under /api
+// Mount Active API Endpoints strictly under /api
 app.use('/api/auth', authRoutes);
 app.use('/api/appointments', appointmentsRoutes);
 app.use('/api/admin', adminRoutes);
-app.use('/api/patient', patientRoutes);
 app.use('/api/contact', contactRoutes);
 app.use('/api/clinic', clinicRoutes);
+
+// Explicit 404 for removed patient portal endpoints
+app.all('/api/patient/*', (req, res) => {
+  res.status(404).json({
+    success: false,
+    error: 'Patient portal endpoint has been retired. All booking details are delivered via instant on-screen OP slip and confirmation email.',
+    code: 'ENDPOINT_RETIRED',
+    requestId: req.id,
+  });
+});
 
 // Global Error Handler
 app.use(errorHandler);

@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   operatory_chair TEXT DEFAULT 'Dental Chair 1',
   chief_complaint TEXT,
   notes TEXT,
+  access_key TEXT,
   idempotency_key TEXT UNIQUE,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)

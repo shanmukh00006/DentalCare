@@ -175,6 +175,11 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
       return;
     }
 
+    if (!formData.email.trim() || !/^\S+@\S+\.\S+$/.test(formData.email.trim())) {
+      setSubmitError('Please enter a valid email address to receive your confirmation slip.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const response = await bookAppointment(formData);
@@ -663,13 +668,14 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
                 </div>
               </div>
 
-              {/* Email Address (Optional) */}
+              {/* Email Address (Required for Confirmation & OP Slip) */}
               <div className="sm:col-span-2">
                 <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1">
-                  Email Address <span className="text-slate-400 font-normal">(Optional, for digital OP slip)</span>
+                  Email Address <span className="text-rose-500">*</span> <span className="text-slate-400 font-normal">(Required to receive digital OP slip & confirmation)</span>
                 </label>
                 <input
                   type="email"
+                  required
                   placeholder="patient@gmail.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}

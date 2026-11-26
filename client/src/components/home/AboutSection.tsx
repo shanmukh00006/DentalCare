@@ -33,7 +33,7 @@ export const AboutSection: React.FC = () => {
               </div>
               <div className="flex items-center gap-3 text-xs font-bold text-slate-200">
                 <Heart className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>Zero-Waiting Protocol for Scheduled Consultations</span>
+                <span>Priority Reception Check-In for Scheduled Consultations</span>
               </div>
             </div>
           </div>
@@ -60,11 +60,11 @@ export const AboutSection: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
               <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
-              <span>Class-B Multi-Stage Sterilization</span>
+              <span>Strict Autoclave Sterilization Protocols</span>
             </div>
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
               <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>
-              <span>Ground Floor Wheelchair Accessible</span>
+              <span>Central Addanki Location (Opp. Sri Chaitanya)</span>
             </div>
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
               <span className="w-2 h-2 rounded-full bg-teal-600 shrink-0"></span>

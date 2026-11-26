@@ -8,7 +8,7 @@ export class AppointmentController {
   static async book(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const validated = BookAppointmentSchema.parse(req.body);
-      const appointment = await AppointmentService.bookAppointment(validated);
+      const appointment = await AppointmentService.bookAppointment(validated, req.id);
 
       res.status(201).json({
         success: true,
@@ -17,6 +17,7 @@ export class AppointmentController {
             ? `Your custom request #${appointment.op_token} has been received and queued for specialist approval.`
             : `Appointment #${appointment.op_token} confirmed successfully!`,
         appointment,
+        requestId: req.id,
       });
     } catch (err) {
       next(err);
@@ -30,7 +31,7 @@ export class AppointmentController {
       const dayOfWeek = req.query.day_of_week ? Number(req.query.day_of_week) : new Date().getDay();
 
       const slots = await AppointmentService.getAvailableSlots(doctorId, dateStr, dayOfWeek);
-      res.json({ success: true, slots });
+      res.json({ success: true, slots, requestId: req.id });
     } catch (err) {
       next(err);
     }
@@ -51,11 +52,11 @@ export class AppointmentController {
       );
 
       if (!appointment) {
-        res.status(404).json({ success: false, error: 'Appointment not found.' });
+        res.status(404).json({ success: false, error: 'Appointment not found.', requestId: req.id });
         return;
       }
 
-      res.json({ success: true, appointment });
+      res.json({ success: true, appointment, requestId: req.id });
     } catch (err) {
       next(err);
     }
@@ -76,7 +77,35 @@ export class AppointmentController {
       );
 
       if (!appointment) {
-        res.status(404).json({ success: false, error: 'Appointment record not found.' });
+        res.status(404).json({ success: false, error: 'Appointment record not found.', requestId: req.id });
+        return;
+      }
+
+      // Security check against token enumeration:
+      // Require access_key match (?key=...), mobile match (?mobile=...), or admin authenticated session
+      const queryKey = req.query.key as string | undefined;
+      const queryMobile = req.query.mobile as string | undefined;
+      const adminUserId = (req as any).adminUser?.id || (req as any).session?.userId;
+
+      let isAuthorized = Boolean(adminUserId);
+      if (!isAuthorized && queryKey && appointment.access_key && queryKey === appointment.access_key) {
+        isAuthorized = true;
+      }
+      if (!isAuthorized && queryMobile) {
+        const cleanQueryMobile = queryMobile.replace(/\D/g, '').slice(-10);
+        const cleanPatMobile = (appointment.mobile || '').replace(/\D/g, '').slice(-10);
+        if (cleanQueryMobile && cleanQueryMobile.length === 10 && cleanQueryMobile === cleanPatMobile) {
+          isAuthorized = true;
+        }
+      }
+
+      if (!isAuthorized) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied. You must provide your secure booking access key (?key=...) or registered mobile number (?mobile=...) to download this patient OP slip.',
+          code: 'UNAUTHORIZED_ACCESS',
+          requestId: req.id,
+        });
         return;
       }
 
@@ -99,7 +128,7 @@ export class AppointmentController {
       });
 
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="VDC-OP-Slip-${appointment.op_token}.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="VijayDental-OP-${appointment.op_token}.pdf"`);
       res.setHeader('Content-Length', pdfBuffer.length);
       res.send(pdfBuffer);
     } catch (err) {

@@ -32,27 +32,24 @@ export const Footer: React.FC = () => {
                 <div className="text-white font-black text-lg tracking-tight leading-none">
                   VIJAY'S <span className="text-teal-400">DENTAL CARE</span>
                 </div>
-                <span className="text-[11px] text-teal-300 font-semibold block mt-1">
-                  Advanced Dental Care & Implant Centre
-                </span>
-                <span className="text-[10px] text-slate-400 block">
-                  Addanki, Andhra Pradesh
+                <span className="text-[10px] text-slate-400 block mt-1">
+                  Addanki, Andhra Pradesh 523201
                 </span>
               </div>
             </div>
 
             <p className="text-slate-300 text-xs leading-relaxed">
-              Serving the community of Addanki and surrounding regions with verified clinical excellence and modern dental solutions. Led by resident specialists <strong>Dr. Jaganmohanarao Velaga (14+ yrs MDS)</strong> and <strong>Dr. Kilaru Gayathri (9+ yrs BDS)</strong>.
+              Serving Addanki and surrounding regions with clinical excellence and honest dental care. Led by resident specialists <strong>Dr. Jaganmohanarao Velaga (14+ yrs MDS)</strong> and <strong>Dr. Kilaru Gayathri (9+ yrs BDS)</strong>.
             </p>
 
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-2 text-teal-300 font-semibold text-[11px]">
                 <ShieldCheck className="w-4 h-4 text-teal-400 shrink-0" />
-                <span>Strict Sterilization & Infection Control Protocols</span>
+                <span>Strict Autoclave Sterilization Protocol For Every Patient</span>
               </div>
               <div className="flex items-center gap-2 text-slate-300 font-medium text-[11px]">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-                <span>Wheelchair Friendly Ground-Floor Clinical Access</span>
+                <span>₹0 Online Advance • 100% In-Clinic Payment</span>
               </div>
             </div>
           </div>
@@ -99,9 +96,10 @@ export const Footer: React.FC = () => {
                   <span>Privacy Policy</span>
                 </Link>
               </li>
-              <li className="pt-1">
-                <Link to="/patient/login" className="text-teal-400 hover:text-teal-300 font-bold transition flex items-center gap-1 text-xs">
-                  <span>🔑 Patient Portal Login</span>
+              <li className="pt-2 border-t border-slate-700/60">
+                <Link to="/admin/login" className="text-slate-400 hover:text-slate-200 transition flex items-center gap-1.5 text-[11px]">
+                  <Lock className="w-3 h-3 text-slate-500" />
+                  <span>Staff Portal</span>
                 </Link>
               </li>
             </ul>

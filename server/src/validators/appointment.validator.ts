@@ -26,10 +26,9 @@ export const BookAppointmentSchema = z.object({
   }),
   email: z
     .string()
-    .email('Invalid email address')
-    .optional()
-    .or(z.literal(''))
-    .transform((val) => (val ? val.trim().toLowerCase() : undefined)),
+    .trim()
+    .toLowerCase()
+    .email('Please enter a valid email address to receive your OP slip and appointment confirmation.'),
   doctor_id: z.string().min(1, 'Consulting doctor is required'),
   treatment_id: z.string().min(1, 'Treatment or consultation option is required'),
   appointment_date: z.string().min(4, 'Appointment date is required'),

@@ -14,6 +14,14 @@ const __dirname = path.dirname(__filename);
 // Database mode detection
 export const isPostgres = Boolean(process.env.DATABASE_URL && process.env.USE_SQLITE !== 'true');
 
+// Production / Vercel enforcement: SQLite is NOT supported on serverless instances
+if (!isPostgres && (process.env.VERCEL || process.env.NODE_ENV === 'production')) {
+  console.error('\n❌ [FATAL CONFIG ERROR] DATABASE_URL is missing in production / Vercel runtime!');
+  console.error('SQLite local file storage does NOT persist on Vercel serverless functions.');
+  console.error('Please configure DATABASE_URL pointing to your hosted PostgreSQL database (Neon/Supabase).\n');
+  throw new Error('DATABASE_URL environment variable is required in production/Vercel deployment.');
+}
+
 // Postgres Pool & Client Storage for Transactions
 let pgPool: pg.Pool | null = null;
 const txStorage = new AsyncLocalStorage<pg.PoolClient>();
@@ -32,7 +40,7 @@ if (isPostgres) {
     ssl: isLocalhost ? false : { rejectUnauthorized: false },
     max: 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 5000,
+    connectionTimeoutMillis: 10000, // 10s to gracefully handle cold-starting sleeping databases
   });
 
   pgPool.on('error', (err) => {
@@ -53,6 +61,58 @@ if (isPostgres) {
 }
 
 /**
+ * Lazy, atomic database self-healing initializer.
+ * If tables do not exist on cold start (e.g. freshly connected Neon DB),
+ * migrations and seeds are executed automatically before servicing queries.
+ */
+let dbInitPromise: Promise<void> | null = null;
+let isInitializing = false;
+
+export async function ensureDbInitialized(): Promise<void> {
+  if (isInitializing) return; // Prevent re-entrancy during migration/seed execution
+  if (dbInitPromise) return dbInitPromise;
+
+  dbInitPromise = (async () => {
+    isInitializing = true;
+    try {
+      if (isPostgres && pgPool) {
+        const check = await pgPool.query<{ table_exists: string | null }>(
+          "SELECT to_regclass('public.appointments') as table_exists;"
+        );
+        if (!check.rows[0]?.table_exists) {
+          console.log('🔄 [DB AUTO-INIT] Production tables not found in PostgreSQL. Executing schema migrations & seeds...');
+          const { runMigrations } = await import('./migrate.js');
+          await runMigrations();
+          const { seedDatabase } = await import('./seed.js');
+          await seedDatabase();
+          console.log('✅ [DB AUTO-INIT] Migration & seeding completed successfully!');
+        }
+      } else if (sqliteDb) {
+        const check = sqliteDb
+          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='appointments';")
+          .get();
+        if (!check) {
+          console.log('🔄 [DB AUTO-INIT] SQLite tables not found. Executing schema migrations & seeds...');
+          const { runMigrations } = await import('./migrate.js');
+          await runMigrations();
+          const { seedDatabase } = await import('./seed.js');
+          await seedDatabase();
+          console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
+        }
+      }
+    } catch (err) {
+      console.error('❌ [DB AUTO-INIT ERROR] Failed to initialize database:', err);
+      dbInitPromise = null; // Allow retry on subsequent request
+      throw err;
+    } finally {
+      isInitializing = false;
+    }
+  })();
+
+  return dbInitPromise;
+}
+
+/**
  * Convert standard '?' placeholders to PostgreSQL '$1, $2...' positional parameters
  */
 export function toPgSql(sql: string): string {
@@ -64,6 +124,8 @@ export function toPgSql(sql: string): string {
  * Execute a query returning an array of typed rows
  */
 export async function query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+  await ensureDbInitialized();
+
   if (isPostgres && pgPool) {
     const txClient = txStorage.getStore();
     const pgSql = toPgSql(sql);
@@ -96,6 +158,8 @@ export async function execute(
   sql: string,
   params: any[] = []
 ): Promise<{ changes: number; lastInsertRowid?: number | bigint }> {
+  await ensureDbInitialized();
+
   if (isPostgres && pgPool) {
     const txClient = txStorage.getStore();
     const pgSql = toPgSql(sql);
@@ -121,6 +185,8 @@ export async function execute(
  * Transaction wrapper ensuring atomic consistency across both PostgreSQL and SQLite
  */
 export async function transaction<T>(fn: () => Promise<T>): Promise<T> {
+  await ensureDbInitialized();
+
   if (isPostgres && pgPool) {
     // If already inside a transaction, run re-entrantly
     if (txStorage.getStore()) {
@@ -167,41 +233,23 @@ export async function transaction<T>(fn: () => Promise<T>): Promise<T> {
 
 /**
  * Generate sequential OP Token: VDC-{YEAR}-{NNN}
- * Protected by atomic transaction and DB counter table
+ * Atomic across both engines via ON CONFLICT ... RETURNING
  */
 export async function generateOPToken(): Promise<string> {
   const currentYear = new Date().getFullYear();
 
   return transaction(async () => {
-    let existing: { last_number: number } | null;
+    const upsertSql = `
+      INSERT INTO op_token_counters (year, last_number)
+      VALUES (?, 101)
+      ON CONFLICT (year) DO UPDATE
+      SET last_number = op_token_counters.last_number + 1
+      RETURNING last_number;
+    `;
 
-    if (isPostgres) {
-      existing = await queryOne<{ last_number: number }>(
-        'SELECT last_number FROM op_token_counters WHERE year = ? FOR UPDATE',
-        [currentYear]
-      );
-    } else {
-      existing = await queryOne<{ last_number: number }>(
-        'SELECT last_number FROM op_token_counters WHERE year = ?',
-        [currentYear]
-      );
-    }
-
-    let nextNumber = 101;
-    if (existing) {
-      nextNumber = Number(existing.last_number) + 1;
-      await execute(
-        'UPDATE op_token_counters SET last_number = ? WHERE year = ?',
-        [nextNumber, currentYear]
-      );
-    } else {
-      await execute(
-        'INSERT INTO op_token_counters (year, last_number) VALUES (?, ?)',
-        [currentYear, nextNumber]
-      );
-    }
-
-    return `VDC-${currentYear}-${String(nextNumber).padStart(3, '0')}`;
+    const row = await queryOne<{ last_number: number }>(upsertSql, [currentYear]);
+    const num = row ? Number(row.last_number) : 101;
+    return `VDC-${currentYear}-${String(num).padStart(3, '0')}`;
   });
 }
 

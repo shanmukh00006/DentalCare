@@ -10,7 +10,13 @@ export async function runMigrations(): Promise<void> {
   console.log(`🔄 [MIGRATIONS] Executing schema migrations (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`);
 
   const schemaFile = isPostgres ? 'schema.pg.sql' : 'schema.sql';
-  const schemaPath = path.join(__dirname, schemaFile);
+  let schemaPath = path.join(__dirname, schemaFile);
+  if (!fs.existsSync(schemaPath)) {
+    const srcFallback = path.resolve(__dirname, '../../src/db', schemaFile);
+    if (fs.existsSync(srcFallback)) {
+      schemaPath = srcFallback;
+    }
+  }
   const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
 
   // Split and execute statements

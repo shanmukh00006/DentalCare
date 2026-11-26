@@ -29,12 +29,12 @@ export const WhyChooseUsSection: React.FC = () => {
     {
       icon: ShieldCheck,
       title: "Strict Sterilization Protocols",
-      description: "Patient safety is paramount. Every clinical instrument undergoes multi-stage ultrasonic debridement and high-pressure steam autoclave sterilization.",
+      description: "Patient safety is paramount. Every reusable clinical instrument undergoes strict autoclave sterilization protocols before each procedure.",
     },
     {
       icon: Clock,
-      title: "Convenient Scheduling & Zero Waiting",
-      description: "Operates 6 days a week with dual shifts (Mon–Sat 9AM–2PM & 5PM–8PM, Sunday 9AM–1PM). Scheduled patients enjoy strict zero-waiting protocol.",
+      title: "Convenient Dual-Shift Timings",
+      description: "Open 6 days a week with dual shifts (Mon–Sat 9:00 AM – 2:00 PM & 5:00 PM – 8:00 PM, Sunday 9:00 AM – 1:00 PM). Scheduled patients receive prompt priority check-in.",
     },
     {
       icon: CreditCard,

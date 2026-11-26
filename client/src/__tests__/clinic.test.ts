@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CLINIC_DETAILS, CLINIC_TIMINGS, DOCTORS, TREATMENTS } from '../constants/clinic';
+import { generateClientICS } from '../services/api';
 
 describe("Vijay's Dental Care Client Test Suite", () => {
   it('verifies exact clinic identity constants', () => {
@@ -44,5 +45,37 @@ describe("Vijay's Dental Care Client Test Suite", () => {
     expect(CLINIC_TIMINGS.weekdayEvening).toBe('05:00 PM – 08:00 PM');
     expect(CLINIC_TIMINGS.sundayMorning).toBe('09:00 AM – 01:00 PM');
     expect(CLINIC_TIMINGS.sundayEvening).toBe('CLOSED');
+  });
+
+  it('generateClientICS produces valid RFC 5545 iCalendar content', () => {
+    const ics = generateClientICS({
+      id: 'app_123',
+      op_token: 'VDC-2026-101',
+      patient_id: 'pat_1',
+      patient_name: 'Suresh Kumar',
+      mobile: '+919550954235',
+      age: 38,
+      gender: 'Male',
+      email: 'suresh@gmail.com',
+      doctor_id: 'dr-jaganmohanarao',
+      doctor_name: 'Dr. Jaganmohanarao Velaga',
+      treatment_id: 'rct',
+      treatment_name: 'Root Canal Treatment',
+      appointment_date: '2026-12-05',
+      appointment_time: '10:30 AM',
+      shift: 'morning',
+      status: 'booked',
+      booking_source: 'online',
+      is_custom_timing: false,
+      is_urgent: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    expect(ics).toContain('BEGIN:VCALENDAR');
+    expect(ics).toContain('END:VCALENDAR');
+    expect(ics).toContain('BEGIN:VEVENT');
+    expect(ics).toContain('VDC-VDC-2026-101');
+    expect(ics).toContain('Root Canal Treatment');
   });
 });

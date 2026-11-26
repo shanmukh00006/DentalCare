@@ -65,8 +65,86 @@ export async function fetchAppointmentByToken(token: string): Promise<Appointmen
   return res.appointment;
 }
 
-export function getPDFDownloadUrl(token: string): string {
-  return `${API_BASE}/appointments/${encodeURIComponent(token)}/pdf`;
+export function getPDFDownloadUrl(token: string, key?: string, mobile?: string): string {
+  const params = new URLSearchParams();
+  if (key) params.set('key', key);
+  if (mobile) params.set('mobile', mobile);
+  const query = params.toString();
+  return `${API_BASE}/appointments/${encodeURIComponent(token)}/pdf${query ? `?${query}` : ''}`;
+}
+
+/**
+ * Generate standard RFC 5545 .ics content in the client
+ */
+export function generateClientICS(appointment: Appointment): string {
+  const d = new Date(appointment.appointment_date);
+  const baseDate = isNaN(d.getTime()) ? new Date() : d;
+
+  const match = (appointment.appointment_time || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  let hours = 10;
+  let minutes = 0;
+  if (match) {
+    hours = parseInt(match[1], 10);
+    minutes = parseInt(match[2], 10);
+    const meridiem = (match[3] || '').toUpperCase();
+    if (meridiem === 'PM' && hours < 12) hours += 12;
+    if (meridiem === 'AM' && hours === 12) hours = 0;
+  }
+
+  const startDate = new Date(baseDate);
+  startDate.setHours(hours, minutes, 0, 0);
+  const endDate = new Date(startDate.getTime() + 30 * 60 * 1000);
+
+  const formatUTC = (date: Date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+  const uid = `VDC-${appointment.op_token.replace(/\s+/g, '')}@vijaysdentalcare.com`;
+  const summary = `Dental Consultation: ${appointment.treatment_name} — Vijay's Dental Care`;
+  const description = [
+    `Outpatient Appointment #${appointment.op_token}`,
+    `Specialist: ${appointment.doctor_name}`,
+    `Procedure: ${appointment.treatment_name}`,
+    `Time: ${appointment.appointment_time}`,
+    `Clinic: Vijay's Dental Care, Addanki, AP`,
+    `Helpline: +91 95509 54235`,
+    `Please arrive 10 minutes prior to your slot.`,
+  ].join('\\n');
+
+  const location = "Vijay's Dental Care, Bunglow Road, Opposite Sri Chaitanya School, NSP Colony, Addanki, Andhra Pradesh 523201";
+
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Vijay Dental Care//Appointment Desk//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:REQUEST',
+    'BEGIN:VEVENT',
+    `UID:${uid}`,
+    `DTSTAMP:${formatUTC(new Date())}`,
+    `DTSTART:${formatUTC(startDate)}`,
+    `DTEND:${formatUTC(endDate)}`,
+    `SUMMARY:${summary}`,
+    `DESCRIPTION:${description}`,
+    `LOCATION:${location}`,
+    'STATUS:CONFIRMED',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+}
+
+/**
+ * Trigger client-side download of the appointment calendar (.ics) file
+ */
+export function downloadICSFile(appointment: Appointment): void {
+  const ics = generateClientICS(appointment);
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `VijayDental-Appointment-${appointment.op_token}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export async function submitContactForm(data: {
@@ -80,24 +158,6 @@ export async function submitContactForm(data: {
     method: 'POST',
     body: JSON.stringify(data),
   });
-}
-
-// ---------------- PATIENT PORTAL APIS ----------------
-
-export async function fetchPatientAppointments(mobile: string, opToken?: string): Promise<Appointment[]> {
-  const res = await request<{ success: boolean; appointments: Appointment[] }>('/patient/appointments', {
-    method: 'POST',
-    body: JSON.stringify({ mobile, op_token: opToken }),
-  });
-  return res.appointments || [];
-}
-
-export async function fetchVerificationStatus(): Promise<{
-  smsAvailable: boolean;
-  alternativeAvailable: boolean;
-  message: string;
-}> {
-  return request('/patient/status');
 }
 
 // ---------------- ADMIN COMMAND APIS ----------------
