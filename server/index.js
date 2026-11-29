@@ -526,9 +526,9 @@ async function seedDatabase() {
       "SELECT id, must_change_password FROM admin_users WHERE email = ?",
       [adminEmail]
     );
+    const salt = crypto.randomBytes(16).toString("hex");
+    const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
     if (!existingAdmin) {
-      const salt = crypto.randomBytes(16).toString("hex");
-      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
       const adminId = `usr_${crypto.randomBytes(8).toString("hex")}`;
       await execute(
         `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
@@ -536,9 +536,7 @@ async function seedDatabase() {
         [adminId, adminEmail, passwordHash]
       );
       console.log(`\u2705 [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
-    } else if (existingAdmin.must_change_password === 1) {
-      const salt = crypto.randomBytes(16).toString("hex");
-      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+    } else {
       await execute("UPDATE admin_users SET password_hash = ? WHERE id = ?", [passwordHash, existingAdmin.id]);
       console.log(`\u2705 [SEED] Synced setup password for: ${adminEmail}`);
     }
@@ -547,20 +545,18 @@ async function seedDatabase() {
       "SELECT id, must_change_password FROM admin_users WHERE email = ?",
       [doctorEmail]
     );
+    const docSalt = crypto.randomBytes(16).toString("hex");
+    const docHash = `${docSalt}:${hashPassword(adminInitialPassword, docSalt)}`;
     if (!existingDoctor) {
-      const salt = crypto.randomBytes(16).toString("hex");
-      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
       const docAdminId = `usr_${crypto.randomBytes(8).toString("hex")}`;
       await execute(
         `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
          VALUES (?, ?, ?, 'admin', 1)`,
-        [docAdminId, doctorEmail, passwordHash]
+        [docAdminId, doctorEmail, docHash]
       );
       console.log(`\u2705 [SEED] Initialized doctor administrator account: ${doctorEmail}`);
-    } else if (existingDoctor.must_change_password === 1) {
-      const salt = crypto.randomBytes(16).toString("hex");
-      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
-      await execute("UPDATE admin_users SET password_hash = ? WHERE id = ?", [passwordHash, existingDoctor.id]);
+    } else {
+      await execute("UPDATE admin_users SET password_hash = ? WHERE id = ?", [docHash, existingDoctor.id]);
     }
     const doctors = [
       {
@@ -785,54 +781,25 @@ async function ensureDbInitialized() {
           "SELECT to_regclass('public.appointments') as table_exists;"
         );
         if (!check.rows[0]?.table_exists) {
-          console.log("\u{1F504} [DB AUTO-INIT] Production tables not found in PostgreSQL. Executing schema migrations & seeds...");
+          console.log("\u{1F504} [DB AUTO-INIT] Production tables not found in PostgreSQL. Executing schema migrations...");
           const { runMigrations: runMigrations2 } = await Promise.resolve().then(() => (init_migrate(), migrate_exports));
           await runMigrations2();
-          const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
-          await seedDatabase2();
-          console.log("\u2705 [DB AUTO-INIT] Migration & seeding completed successfully!");
-        } else {
-          try {
-            const adminEmail = (process.env.ADMIN_EMAIL || "vijaydental2026@gmail.com").toLowerCase().trim();
-            const adminCheck = await pgPool.query(
-              "SELECT id FROM admin_users WHERE email = $1;",
-              [adminEmail]
-            );
-            const docCheck = await pgPool.query("SELECT COUNT(*) as cnt FROM doctors;");
-            if (!adminCheck.rows[0]?.id || Number(docCheck.rows[0]?.cnt || 0) === 0) {
-              console.log(`\u{1F331} [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
-              const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
-              await seedDatabase2();
-              console.log("\u2705 [DB AUTO-INIT] Seeding completed successfully!");
-            }
-          } catch {
-          }
         }
+        const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
+        await seedDatabase2();
+        console.log("\u2705 [DB AUTO-INIT] PostgreSQL initialization & seed verified!");
       } else {
         const localDb = await getSqliteDb();
         if (localDb) {
           const check = localDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='appointments';").get();
           if (!check) {
-            console.log("\u{1F504} [DB AUTO-INIT] SQLite tables not found. Executing schema migrations & seeds...");
+            console.log("\u{1F504} [DB AUTO-INIT] SQLite tables not found. Executing schema migrations...");
             const { runMigrations: runMigrations2 } = await Promise.resolve().then(() => (init_migrate(), migrate_exports));
             await runMigrations2();
-            const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
-            await seedDatabase2();
-            console.log("\u2705 [DB AUTO-INIT] SQLite migration & seeding completed successfully!");
-          } else {
-            try {
-              const adminEmail = (process.env.ADMIN_EMAIL || "vijaydental2026@gmail.com").toLowerCase().trim();
-              const adminCheck = localDb.prepare("SELECT id FROM admin_users WHERE email = ?;").get(adminEmail);
-              const docCheck = localDb.prepare("SELECT COUNT(*) as cnt FROM doctors;").get();
-              if (!adminCheck?.id || Number(docCheck?.cnt || 0) === 0) {
-                console.log(`\u{1F331} [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
-                const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
-                await seedDatabase2();
-                console.log("\u2705 [DB AUTO-INIT] SQLite seeding completed successfully!");
-              }
-            } catch {
-            }
           }
+          const { seedDatabase: seedDatabase2 } = await Promise.resolve().then(() => (init_seed(), seed_exports));
+          await seedDatabase2();
+          console.log("\u2705 [DB AUTO-INIT] SQLite initialization & seed verified!");
         }
       }
     } catch (err) {

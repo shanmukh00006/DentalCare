@@ -88,28 +88,13 @@ export async function ensureDbInitialized(): Promise<void> {
           "SELECT to_regclass('public.appointments') as table_exists;"
         );
         if (!check.rows[0]?.table_exists) {
-          console.log('🔄 [DB AUTO-INIT] Production tables not found in PostgreSQL. Executing schema migrations & seeds...');
+          console.log('🔄 [DB AUTO-INIT] Production tables not found in PostgreSQL. Executing schema migrations...');
           const { runMigrations } = await import('./migrate.js');
           await runMigrations();
-          const { seedDatabase } = await import('./seed.js');
-          await seedDatabase();
-          console.log('✅ [DB AUTO-INIT] Migration & seeding completed successfully!');
-        } else {
-          try {
-            const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
-            const adminCheck = await pgPool.query<{ id: string }>(
-              "SELECT id FROM admin_users WHERE email = $1;",
-              [adminEmail]
-            );
-            const docCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM doctors;");
-            if (!adminCheck.rows[0]?.id || Number(docCheck.rows[0]?.cnt || 0) === 0) {
-              console.log(`🌱 [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
-              const { seedDatabase } = await import('./seed.js');
-              await seedDatabase();
-              console.log('✅ [DB AUTO-INIT] Seeding completed successfully!');
-            }
-          } catch {}
         }
+        const { seedDatabase } = await import('./seed.js');
+        await seedDatabase();
+        console.log('✅ [DB AUTO-INIT] PostgreSQL initialization & seed verified!');
       } else {
         const localDb = await getSqliteDb();
         if (localDb) {
@@ -117,25 +102,13 @@ export async function ensureDbInitialized(): Promise<void> {
             .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='appointments';")
             .get();
           if (!check) {
-            console.log('🔄 [DB AUTO-INIT] SQLite tables not found. Executing schema migrations & seeds...');
+            console.log('🔄 [DB AUTO-INIT] SQLite tables not found. Executing schema migrations...');
             const { runMigrations } = await import('./migrate.js');
             await runMigrations();
-            const { seedDatabase } = await import('./seed.js');
-            await seedDatabase();
-            console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
-          } else {
-            try {
-              const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
-              const adminCheck: any = localDb.prepare("SELECT id FROM admin_users WHERE email = ?;").get(adminEmail);
-              const docCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM doctors;").get();
-              if (!adminCheck?.id || Number(docCheck?.cnt || 0) === 0) {
-                console.log(`🌱 [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
-                const { seedDatabase } = await import('./seed.js');
-                await seedDatabase();
-                console.log('✅ [DB AUTO-INIT] SQLite seeding completed successfully!');
-              }
-            } catch {}
           }
+          const { seedDatabase } = await import('./seed.js');
+          await seedDatabase();
+          console.log('✅ [DB AUTO-INIT] SQLite initialization & seed verified!');
         }
       }
     } catch (err) {
