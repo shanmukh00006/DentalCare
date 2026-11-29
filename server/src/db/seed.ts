@@ -18,10 +18,14 @@ export async function seedDatabase(): Promise<void> {
 
   await transaction(async () => {
     // 1. Seed Admin User (Reads from env; falls back to initial setup password requiring immediate rotation)
-    const adminEmail = process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com';
+    const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
     const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD || 'VijayDental@2026';
 
-    const existingAdmin = await queryOne('SELECT id FROM admin_users WHERE email = ?', [adminEmail]);
+    const existingAdmin = await queryOne<{ id: string; must_change_password: number }>(
+      'SELECT id, must_change_password FROM admin_users WHERE email = ?',
+      [adminEmail]
+    );
+
     if (!existingAdmin) {
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
@@ -33,6 +37,34 @@ export async function seedDatabase(): Promise<void> {
         [adminId, adminEmail, passwordHash]
       );
       console.log(`✅ [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
+    } else if (existingAdmin.must_change_password === 1) {
+      // If admin has not yet changed initial password, sync to current setup password
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+      await execute('UPDATE admin_users SET password_hash = ? WHERE id = ?', [passwordHash, existingAdmin.id]);
+      console.log(`✅ [SEED] Synced setup password for: ${adminEmail}`);
+    }
+
+    // Seed Doctor account if not present
+    const doctorEmail = 'drjaganmohanvelaga@gmail.com';
+    const existingDoctor = await queryOne<{ id: string; must_change_password: number }>(
+      'SELECT id, must_change_password FROM admin_users WHERE email = ?',
+      [doctorEmail]
+    );
+    if (!existingDoctor) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+      const docAdminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
+      await execute(
+        `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
+         VALUES (?, ?, ?, 'admin', 1)`,
+        [docAdminId, doctorEmail, passwordHash]
+      );
+      console.log(`✅ [SEED] Initialized doctor administrator account: ${doctorEmail}`);
+    } else if (existingDoctor.must_change_password === 1) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+      await execute('UPDATE admin_users SET password_hash = ? WHERE id = ?', [passwordHash, existingDoctor.id]);
     }
 
     // 2. Seed Resident Doctors (Strict clinic credentials from Section 1)

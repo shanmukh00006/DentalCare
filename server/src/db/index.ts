@@ -96,8 +96,9 @@ export async function ensureDbInitialized(): Promise<void> {
           console.log('✅ [DB AUTO-INIT] Migration & seeding completed successfully!');
         } else {
           try {
+            const adminCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM admin_users;");
             const docCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM doctors;");
-            if (Number(docCheck.rows[0]?.cnt || 0) === 0) {
+            if (Number(adminCheck.rows[0]?.cnt || 0) === 0 || Number(docCheck.rows[0]?.cnt || 0) === 0) {
               console.log('🌱 [DB AUTO-INIT] Production tables present but unseeded. Seeding clinic records...');
               const { seedDatabase } = await import('./seed.js');
               await seedDatabase();
@@ -120,8 +121,9 @@ export async function ensureDbInitialized(): Promise<void> {
             console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
           } else {
             try {
+              const adminCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM admin_users;").get();
               const docCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM doctors;").get();
-              if (Number(docCheck?.cnt || 0) === 0) {
+              if (Number(adminCheck?.cnt || 0) === 0 || Number(docCheck?.cnt || 0) === 0) {
                 console.log('🌱 [DB AUTO-INIT] SQLite tables present but unseeded. Seeding clinic records...');
                 const { seedDatabase } = await import('./seed.js');
                 await seedDatabase();
