@@ -96,10 +96,14 @@ export async function ensureDbInitialized(): Promise<void> {
           console.log('✅ [DB AUTO-INIT] Migration & seeding completed successfully!');
         } else {
           try {
-            const adminCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM admin_users;");
+            const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
+            const adminCheck = await pgPool.query<{ id: string }>(
+              "SELECT id FROM admin_users WHERE email = $1;",
+              [adminEmail]
+            );
             const docCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM doctors;");
-            if (Number(adminCheck.rows[0]?.cnt || 0) === 0 || Number(docCheck.rows[0]?.cnt || 0) === 0) {
-              console.log('🌱 [DB AUTO-INIT] Production tables present but unseeded. Seeding clinic records...');
+            if (!adminCheck.rows[0]?.id || Number(docCheck.rows[0]?.cnt || 0) === 0) {
+              console.log(`🌱 [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
               const { seedDatabase } = await import('./seed.js');
               await seedDatabase();
               console.log('✅ [DB AUTO-INIT] Seeding completed successfully!');
@@ -121,10 +125,11 @@ export async function ensureDbInitialized(): Promise<void> {
             console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
           } else {
             try {
-              const adminCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM admin_users;").get();
+              const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
+              const adminCheck: any = localDb.prepare("SELECT id FROM admin_users WHERE email = ?;").get(adminEmail);
               const docCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM doctors;").get();
-              if (Number(adminCheck?.cnt || 0) === 0 || Number(docCheck?.cnt || 0) === 0) {
-                console.log('🌱 [DB AUTO-INIT] SQLite tables present but unseeded. Seeding clinic records...');
+              if (!adminCheck?.id || Number(docCheck?.cnt || 0) === 0) {
+                console.log(`🌱 [DB AUTO-INIT] Primary admin (${adminEmail}) not found. Seeding clinic records...`);
                 const { seedDatabase } = await import('./seed.js');
                 await seedDatabase();
                 console.log('✅ [DB AUTO-INIT] SQLite seeding completed successfully!');
