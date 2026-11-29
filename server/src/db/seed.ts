@@ -21,48 +21,31 @@ export async function seedDatabase(): Promise<void> {
     const adminEmail = (process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com').toLowerCase().trim();
     const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD || 'VijayDental@2026';
 
-    const existingAdmin = await queryOne<{ id: string; must_change_password: number }>(
-      'SELECT id, must_change_password FROM admin_users WHERE email = ?',
-      [adminEmail]
-    );
-
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+    const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
-    if (!existingAdmin) {
-      const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
-      await execute(
-        `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
-         VALUES (?, ?, ?, 'admin', 1)`,
-        [adminId, adminEmail, passwordHash]
-      );
-      console.log(`✅ [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
-    } else {
-      // Sync setup password for admin account
-      await execute('UPDATE admin_users SET password_hash = ? WHERE id = ?', [passwordHash, existingAdmin.id]);
-      console.log(`✅ [SEED] Synced setup password for: ${adminEmail}`);
-    }
+    await execute(
+      `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
+       VALUES (?, ?, ?, 'admin', 1)
+       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+      [adminId, adminEmail, passwordHash]
+    );
+    console.log(`✅ [SEED] Initialized/synced administrator account: ${adminEmail}`);
 
     // Seed Doctor account
     const doctorEmail = 'drjaganmohanvelaga@gmail.com';
-    const existingDoctor = await queryOne<{ id: string; must_change_password: number }>(
-      'SELECT id, must_change_password FROM admin_users WHERE email = ?',
-      [doctorEmail]
-    );
     const docSalt = crypto.randomBytes(16).toString('hex');
     const docHash = `${docSalt}:${hashPassword(adminInitialPassword, docSalt)}`;
+    const docAdminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
-    if (!existingDoctor) {
-      const docAdminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
-      await execute(
-        `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
-         VALUES (?, ?, ?, 'admin', 1)`,
-        [docAdminId, doctorEmail, docHash]
-      );
-      console.log(`✅ [SEED] Initialized doctor administrator account: ${doctorEmail}`);
-    } else {
-      await execute('UPDATE admin_users SET password_hash = ? WHERE id = ?', [docHash, existingDoctor.id]);
-    }
+    await execute(
+      `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
+       VALUES (?, ?, ?, 'admin', 1)
+       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+      [docAdminId, doctorEmail, docHash]
+    );
+    console.log(`✅ [SEED] Initialized/synced doctor administrator account: ${doctorEmail}`);
 
     // 2. Seed Resident Doctors (Strict clinic credentials from Section 1)
     const doctors = [
