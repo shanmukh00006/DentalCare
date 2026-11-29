@@ -135,4 +135,67 @@ export class AppointmentController {
       next(err);
     }
   }
+
+  static async downloadICS(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const token = req.params.token;
+      const appointment = await queryOne<any>(
+        `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
+                d.name as doctor_name, t.name as treatment_name
+         FROM appointments a
+         JOIN patients p ON a.patient_id = p.id
+         JOIN doctors d ON a.doctor_id = d.id
+         JOIN treatments t ON a.treatment_id = t.id
+         WHERE a.op_token = ? OR a.id = ?`,
+        [token, token]
+      );
+
+      if (!appointment) {
+        res.status(404).json({ success: false, error: 'Appointment record not found.', requestId: req.id });
+        return;
+      }
+
+      const queryKey = req.query.key as string | undefined;
+      const queryMobile = req.query.mobile as string | undefined;
+      const adminUserId = (req as any).adminUser?.id || (req as any).session?.userId;
+
+      let isAuthorized = Boolean(adminUserId);
+      if (!isAuthorized && queryKey && appointment.access_key && queryKey === appointment.access_key) {
+        isAuthorized = true;
+      }
+      if (!isAuthorized && queryMobile) {
+        const cleanQueryMobile = queryMobile.replace(/\D/g, '').slice(-10);
+        const cleanPatMobile = (appointment.mobile || '').replace(/\D/g, '').slice(-10);
+        if (cleanQueryMobile && cleanQueryMobile.length === 10 && cleanQueryMobile === cleanPatMobile) {
+          isAuthorized = true;
+        }
+      }
+
+      if (!isAuthorized) {
+        res.status(403).json({
+          success: false,
+          error: 'Access denied. You must provide your secure booking access key (?key=...) or registered mobile number (?mobile=...) to download the calendar file.',
+          code: 'UNAUTHORIZED_ACCESS',
+          requestId: req.id,
+        });
+        return;
+      }
+
+      const { generateICS } = await import('../services/calendar.service.js');
+      const icsContent = generateICS({
+        op_token: appointment.op_token,
+        patient_name: appointment.patient_name,
+        doctor_name: appointment.doctor_name,
+        treatment_name: appointment.treatment_name,
+        appointment_date: appointment.appointment_date,
+        appointment_time: appointment.appointment_time,
+      });
+
+      res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="VijayDental-Appointment-${appointment.op_token}.ics"`);
+      res.send(icsContent);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

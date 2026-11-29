@@ -16,4 +16,7 @@ router.get('/:token', AppointmentController.getByToken);
 // Hospital-Grade Watermarked OP Slip PDF Download
 router.get('/:token/pdf', AppointmentController.downloadPDF);
 
+// Calendar .ics Invite Download
+router.get('/:token/ics', AppointmentController.downloadICS);
+
 export default router;

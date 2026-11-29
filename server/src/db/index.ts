@@ -22,23 +22,8 @@ export let sqliteDb: any = null;
 export { sqliteDb as db };
 let sqliteInTx = false;
 
-if (isPostgres) {
-  const connectionString = process.env.DATABASE_URL!;
-  const isLocalhost = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
-
-  pgPool = new pg.Pool({
-    connectionString,
-    ssl: isLocalhost ? false : { rejectUnauthorized: false },
-    max: 4, // serverless pooler friendly, avoids connection starvation
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000, // 10s to gracefully handle cold-starting sleeping databases
-  });
-
-  pgPool.on('error', (err) => {
-    console.error('Unexpected error on idle PostgreSQL client:', err);
-  });
-} else {
-  // SQLite fallback: In serverless (Vercel/Lambda), filesystem is read-only except /tmp
+export async function getSqliteDb(): Promise<any> {
+  if (sqliteDb) return sqliteDb;
   try {
     const { DatabaseSync } = await import('node:sqlite');
     const isServerless = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
@@ -63,6 +48,24 @@ if (isPostgres) {
   } catch (err: any) {
     console.warn('⚠️ [DB NOTICE] SQLite not loaded (Node.js runtime environment):', err?.message);
   }
+  return sqliteDb;
+}
+
+if (isPostgres) {
+  const connectionString = process.env.DATABASE_URL!;
+  const isLocalhost = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+
+  pgPool = new pg.Pool({
+    connectionString,
+    ssl: isLocalhost ? false : { rejectUnauthorized: false },
+    max: 4, // serverless pooler friendly, avoids connection starvation
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000, // 10s to gracefully handle cold-starting sleeping databases
+  });
+
+  pgPool.on('error', (err) => {
+    console.error('Unexpected error on idle PostgreSQL client:', err);
+  });
 }
 
 /**
@@ -71,10 +74,13 @@ if (isPostgres) {
  * migrations and seeds are executed automatically before servicing queries.
  */
 let dbInitPromise: Promise<void> | null = null;
+let isInitializingDb = false;
 
 export async function ensureDbInitialized(): Promise<void> {
+  if (isInitializingDb) return;
   if (dbInitPromise) return dbInitPromise;
 
+  isInitializingDb = true;
   dbInitPromise = (async () => {
     try {
       if (isPostgres && pgPool) {
@@ -88,24 +94,49 @@ export async function ensureDbInitialized(): Promise<void> {
           const { seedDatabase } = await import('./seed.js');
           await seedDatabase();
           console.log('✅ [DB AUTO-INIT] Migration & seeding completed successfully!');
+        } else {
+          try {
+            const docCheck = await pgPool.query<{ cnt: string }>("SELECT COUNT(*) as cnt FROM doctors;");
+            if (Number(docCheck.rows[0]?.cnt || 0) === 0) {
+              console.log('🌱 [DB AUTO-INIT] Production tables present but unseeded. Seeding clinic records...');
+              const { seedDatabase } = await import('./seed.js');
+              await seedDatabase();
+              console.log('✅ [DB AUTO-INIT] Seeding completed successfully!');
+            }
+          } catch {}
         }
-      } else if (sqliteDb) {
-        const check = sqliteDb
-          .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='appointments';")
-          .get();
-        if (!check) {
-          console.log('🔄 [DB AUTO-INIT] SQLite tables not found. Executing schema migrations & seeds...');
-          const { runMigrations } = await import('./migrate.js');
-          await runMigrations();
-          const { seedDatabase } = await import('./seed.js');
-          await seedDatabase();
-          console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
+      } else {
+        const localDb = await getSqliteDb();
+        if (localDb) {
+          const check = localDb
+            .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='appointments';")
+            .get();
+          if (!check) {
+            console.log('🔄 [DB AUTO-INIT] SQLite tables not found. Executing schema migrations & seeds...');
+            const { runMigrations } = await import('./migrate.js');
+            await runMigrations();
+            const { seedDatabase } = await import('./seed.js');
+            await seedDatabase();
+            console.log('✅ [DB AUTO-INIT] SQLite migration & seeding completed successfully!');
+          } else {
+            try {
+              const docCheck: any = localDb.prepare("SELECT COUNT(*) as cnt FROM doctors;").get();
+              if (Number(docCheck?.cnt || 0) === 0) {
+                console.log('🌱 [DB AUTO-INIT] SQLite tables present but unseeded. Seeding clinic records...');
+                const { seedDatabase } = await import('./seed.js');
+                await seedDatabase();
+                console.log('✅ [DB AUTO-INIT] SQLite seeding completed successfully!');
+              }
+            } catch {}
+          }
         }
       }
     } catch (err) {
       console.error('❌ [DB AUTO-INIT ERROR] Failed to initialize database:', err);
       dbInitPromise = null; // Allow retry on subsequent request
       throw err;
+    } finally {
+      isInitializingDb = false;
     }
   })();
 
@@ -136,8 +167,9 @@ export async function query<T = any>(sql: string, params: any[] = []): Promise<T
     return result.rows as T[];
   }
 
-  if (sqliteDb) {
-    const stmt = sqliteDb.prepare(sql);
+  const localDb = await getSqliteDb();
+  if (localDb) {
+    const stmt = localDb.prepare(sql);
     return stmt.all(...params) as T[];
   }
 
@@ -171,8 +203,9 @@ export async function execute(
     return { changes: result.rowCount || 0 };
   }
 
-  if (sqliteDb) {
-    const stmt = sqliteDb.prepare(sql);
+  const localDb = await getSqliteDb();
+  if (localDb) {
+    const stmt = localDb.prepare(sql);
     const result = stmt.run(...params);
     return {
       changes: Number(result.changes),
@@ -211,19 +244,20 @@ export async function transaction<T>(fn: () => Promise<T>): Promise<T> {
     }
   }
 
-  if (sqliteDb) {
+  const localDb = await getSqliteDb();
+  if (localDb) {
     if (sqliteInTx) {
       return await fn();
     }
 
     sqliteInTx = true;
-    sqliteDb.exec('BEGIN IMMEDIATE;');
+    localDb.exec('BEGIN IMMEDIATE;');
     try {
       const result = await fn();
-      sqliteDb.exec('COMMIT;');
+      localDb.exec('COMMIT;');
       return result;
     } catch (err) {
-      sqliteDb.exec('ROLLBACK;');
+      localDb.exec('ROLLBACK;');
       throw err;
     } finally {
       sqliteInTx = false;

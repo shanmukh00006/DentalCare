@@ -27,6 +27,16 @@ export function errorHandler(
     return;
   }
 
+  // Handle malformed JSON body
+  if (err instanceof SyntaxError && 'body' in err && (err as any).status === 400) {
+    res.status(400).json({
+      success: false,
+      error: 'Malformed JSON payload provided in request body.',
+      requestId: reqId,
+    });
+    return;
+  }
+
   // Handle SQLite / PostgreSQL constraint collisions or slot conflict
   const errMessage = String(err?.message || '');
   if (

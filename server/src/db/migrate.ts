@@ -20,8 +20,9 @@ export async function runMigrations(): Promise<void> {
     );
   } else {
     // In SQLite mode
-    const { db } = await import('./index.js');
-    (db as any)?.exec(schemaSql);
+    const { getSqliteDb } = await import('./index.js');
+    const localDb = await getSqliteDb();
+    localDb?.exec(schemaSql);
 
     const tables = await query<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%';"
