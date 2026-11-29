@@ -70,13 +70,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenBookingModal }) => {
 
             <span className="text-slate-600 hidden sm:inline">|</span>
 
-            {/* Subtle Admin Lock Icon */}
+            {/* Admin Staff Portal Link */}
             <Link
               to="/admin/login"
-              className="inline-flex items-center p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-teal-300 transition"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs text-slate-300 hover:text-teal-300 hover:bg-slate-800 transition font-medium"
               title="Staff Portal"
             >
-              <Lock className="w-3.5 h-3.5" />
+              <Lock className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-300" />
+              <span className="hidden sm:inline">Staff Portal</span>
             </Link>
           </div>
         </div>
