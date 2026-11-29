@@ -4,6 +4,8 @@
     "client": {
       "root": "client",
       "framework": "vite",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist",
       "routes": [
         {
           "src": "/(.*)",
@@ -13,7 +15,8 @@
     },
     "server": {
       "root": "server",
-      "framework": "express"
+      "framework": "express",
+      "buildCommand": "npm run build"
     }
   },
   "rewrites": [
