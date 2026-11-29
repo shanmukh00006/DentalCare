@@ -11,6 +11,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers.set('Content-Type', 'application/json');
   }
 
+  // Attach stored bearer token for serverless resilience
+  const authToken = typeof window !== 'undefined' ? localStorage.getItem('vdc_auth_token') : null;
+  if (authToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+
   // Include credentials for HttpOnly session cookie
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
@@ -167,14 +173,24 @@ export async function loginAdmin(email: string, password: string): Promise<{
   token: string;
   user: AdminUser;
 }> {
-  return request('/auth/login', {
+  const res = await request<{ success: boolean; token: string; user: AdminUser }>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
+  if (res.token && typeof window !== 'undefined') {
+    localStorage.setItem('vdc_auth_token', res.token);
+  }
+  return res;
 }
 
 export async function logoutAdmin(): Promise<{ success: boolean }> {
-  return request('/auth/logout', { method: 'POST' });
+  try {
+    return await request('/auth/logout', { method: 'POST' });
+  } finally {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('vdc_auth_token');
+    }
+  }
 }
 
 export async function checkAdminSession(): Promise<{

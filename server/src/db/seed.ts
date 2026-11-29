@@ -17,26 +17,22 @@ export async function seedDatabase(): Promise<void> {
   await runMigrations();
 
   await transaction(async () => {
-    // 1. Seed Admin User (From Environment Variables only - Zero hardcoded credentials)
+    // 1. Seed Admin User (Reads from env; falls back to initial setup password requiring immediate rotation)
     const adminEmail = process.env.ADMIN_EMAIL || 'vijaydental2026@gmail.com';
-    const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD;
+    const adminInitialPassword = process.env.ADMIN_INITIAL_PASSWORD || 'VijayDental@2026';
 
-    if (adminInitialPassword) {
-      const existingAdmin = await queryOne('SELECT id FROM admin_users WHERE email = ?', [adminEmail]);
-      if (!existingAdmin) {
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
-        const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
+    const existingAdmin = await queryOne('SELECT id FROM admin_users WHERE email = ?', [adminEmail]);
+    if (!existingAdmin) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = `${salt}:${hashPassword(adminInitialPassword, salt)}`;
+      const adminId = `usr_${crypto.randomBytes(8).toString('hex')}`;
 
-        await execute(
-          `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
-           VALUES (?, ?, ?, 'admin', 1)`,
-          [adminId, adminEmail, passwordHash]
-        );
-        console.log(`✅ [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
-      }
-    } else {
-      console.log('ℹ️ [SEED] ADMIN_INITIAL_PASSWORD not supplied in environment; admin account initialization skipped.');
+      await execute(
+        `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
+         VALUES (?, ?, ?, 'admin', 1)`,
+        [adminId, adminEmail, passwordHash]
+      );
+      console.log(`✅ [SEED] Initialized administrator account: ${adminEmail} (must change password on 1st login)`);
     }
 
     // 2. Seed Resident Doctors (Strict clinic credentials from Section 1)

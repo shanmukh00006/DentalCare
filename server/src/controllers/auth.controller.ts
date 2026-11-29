@@ -21,12 +21,12 @@ export class AuthController {
         return;
       }
 
-      // Secure, HttpOnly, SameSite cookie
+      // Secure, HttpOnly, SameSite=lax cookie
       const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
       res.cookie('vdc_session', result.token, {
         httpOnly: true,
         secure: isSecure,
-        sameSite: 'strict',
+        sameSite: 'lax',
         maxAge: 24 * 60 * 60 * 1000, // 24 hours
         path: '/',
       });

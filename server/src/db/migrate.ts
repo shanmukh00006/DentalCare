@@ -1,23 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { isPostgres, query, execute } from './index.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { POSTGRES_SCHEMA, SQLITE_SCHEMA } from './schemas.js';
 
 export async function runMigrations(): Promise<void> {
   console.log(`🔄 [MIGRATIONS] Executing schema migrations (${isPostgres ? 'PostgreSQL' : 'SQLite'})...`);
 
-  const schemaFile = isPostgres ? 'schema.pg.sql' : 'schema.sql';
-  let schemaPath = path.join(__dirname, schemaFile);
-  if (!fs.existsSync(schemaPath)) {
-    const srcFallback = path.resolve(__dirname, '../../src/db', schemaFile);
-    if (fs.existsSync(srcFallback)) {
-      schemaPath = srcFallback;
-    }
-  }
-  const schemaSql = fs.readFileSync(schemaPath, 'utf-8');
+  const schemaSql = isPostgres ? POSTGRES_SCHEMA : SQLITE_SCHEMA;
 
   // Split and execute statements
   if (isPostgres) {

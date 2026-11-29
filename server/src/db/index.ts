@@ -38,7 +38,7 @@ if (isPostgres) {
   pgPool = new pg.Pool({
     connectionString,
     ssl: isLocalhost ? false : { rejectUnauthorized: false },
-    max: 10,
+    max: 4, // serverless pooler friendly, avoids connection starvation
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000, // 10s to gracefully handle cold-starting sleeping databases
   });
@@ -66,14 +66,11 @@ if (isPostgres) {
  * migrations and seeds are executed automatically before servicing queries.
  */
 let dbInitPromise: Promise<void> | null = null;
-let isInitializing = false;
 
 export async function ensureDbInitialized(): Promise<void> {
-  if (isInitializing) return; // Prevent re-entrancy during migration/seed execution
   if (dbInitPromise) return dbInitPromise;
 
   dbInitPromise = (async () => {
-    isInitializing = true;
     try {
       if (isPostgres && pgPool) {
         const check = await pgPool.query<{ table_exists: string | null }>(
@@ -104,8 +101,6 @@ export async function ensureDbInitialized(): Promise<void> {
       console.error('❌ [DB AUTO-INIT ERROR] Failed to initialize database:', err);
       dbInitPromise = null; // Allow retry on subsequent request
       throw err;
-    } finally {
-      isInitializing = false;
     }
   })();
 
@@ -129,9 +124,10 @@ export async function query<T = any>(sql: string, params: any[] = []): Promise<T
   if (isPostgres && pgPool) {
     const txClient = txStorage.getStore();
     const pgSql = toPgSql(sql);
+    const hasParams = params && params.length > 0;
     const result = txClient
-      ? await txClient.query(pgSql, params)
-      : await pgPool.query(pgSql, params);
+      ? (hasParams ? await txClient.query(pgSql, params) : await txClient.query(pgSql))
+      : (hasParams ? await pgPool.query(pgSql, params) : await pgPool.query(pgSql));
     return result.rows as T[];
   }
 
@@ -163,9 +159,10 @@ export async function execute(
   if (isPostgres && pgPool) {
     const txClient = txStorage.getStore();
     const pgSql = toPgSql(sql);
+    const hasParams = params && params.length > 0;
     const result = txClient
-      ? await txClient.query(pgSql, params)
-      : await pgPool.query(pgSql, params);
+      ? (hasParams ? await txClient.query(pgSql, params) : await txClient.query(pgSql))
+      : (hasParams ? await pgPool.query(pgSql, params) : await pgPool.query(pgSql));
     return { changes: result.rowCount || 0 };
   }
 

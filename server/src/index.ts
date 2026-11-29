@@ -18,6 +18,9 @@ dotenv.config();
 export const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust Vercel / Cloudflare reverse proxy headers for rate limiting & secure cookies
+app.set('trust proxy', 1);
+
 // Security Headers via Helmet
 app.use(
   helmet({
@@ -54,11 +57,16 @@ app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(cookieParser());
 
-// Global Rate Limiting (Database-backed for serverless consistency)
-app.use('/api', globalApiLimiter);
+// Global Rate Limiting (Database-backed for serverless consistency, skips health checks)
+app.use((req, res, next) => {
+  if (req.path === '/api/health' || req.path === '/health') {
+    return next();
+  }
+  return globalApiLimiter(req, res, next);
+});
 
-// Health Endpoint with Database Connectivity Verification
-app.get('/api/health', async (req, res) => {
+// Health Endpoint with Database Connectivity Verification (dual-mounted for rewrite resilience)
+app.get(['/api/health', '/health'], async (req, res) => {
   let dbOk = false;
   let dbEngine = isPostgres ? 'postgresql' : 'sqlite';
 
@@ -84,15 +92,36 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
-// Mount Active API Endpoints strictly under /api
-app.use('/api/auth', authRoutes);
-app.use('/api/appointments', appointmentsRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/contact', contactRoutes);
-app.use('/api/clinic', clinicRoutes);
+// Root API info endpoint
+app.get(['/api', '/'], (req, res, next) => {
+  if (req.path === '/' && !req.xhr && req.headers.accept?.includes('text/html')) {
+    return next(); // Let static HTML handler serve index.html
+  }
+  res.json({
+    hospital: "VIJAY'S DENTAL CARE",
+    tagline: 'Comprehensive Dental Care & Orthodontics',
+    status: 'online',
+    version: '1.0.0',
+    endpoints: [
+      '/api/health',
+      '/api/clinic/doctors',
+      '/api/clinic/treatments',
+      '/api/clinic/schedules',
+      '/api/appointments',
+      '/api/admin/login',
+    ],
+  });
+});
+
+// Mount Active API Endpoints under both /api/* and /* (ensures full compatibility whether Vercel strips /api or not)
+app.use(['/api/auth', '/auth'], authRoutes);
+app.use(['/api/appointments', '/appointments'], appointmentsRoutes);
+app.use(['/api/admin', '/admin'], adminRoutes);
+app.use(['/api/contact', '/contact'], contactRoutes);
+app.use(['/api/clinic', '/clinic'], clinicRoutes);
 
 // Explicit 404 for removed patient portal endpoints
-app.all('/api/patient/*', (req, res) => {
+app.all(['/api/patient/*', '/patient/*'], (req, res) => {
   res.status(404).json({
     success: false,
     error: 'Patient portal endpoint has been retired. All booking details are delivered via instant on-screen OP slip and confirmation email.',
