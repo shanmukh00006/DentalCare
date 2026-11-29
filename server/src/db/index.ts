@@ -1,4 +1,3 @@
-import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +18,7 @@ let pgPool: pg.Pool | null = null;
 const txStorage = new AsyncLocalStorage<pg.PoolClient>();
 
 // SQLite Instance (Local dev fallback & ephemeral /tmp fallback for serverless)
-export let sqliteDb: DatabaseSync | null = null;
+export let sqliteDb: any = null;
 export { sqliteDb as db };
 let sqliteInTx = false;
 
@@ -40,24 +39,29 @@ if (isPostgres) {
   });
 } else {
   // SQLite fallback: In serverless (Vercel/Lambda), filesystem is read-only except /tmp
-  const isServerless = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
-  const DATA_DIR = isServerless ? '/tmp' : path.resolve(__dirname, '../../data');
-  if (!fs.existsSync(DATA_DIR)) {
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    } catch {}
-  }
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    const isServerless = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+    const DATA_DIR = isServerless ? '/tmp' : path.resolve(__dirname, '../../data');
+    if (!fs.existsSync(DATA_DIR)) {
+      try {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      } catch {}
+    }
 
-  const DB_PATH = process.env.SQLITE_PATH || path.join(DATA_DIR, 'vijay_dental.db');
-  sqliteDb = new DatabaseSync(DB_PATH);
+    const DB_PATH = process.env.SQLITE_PATH || path.join(DATA_DIR, 'vijay_dental.db');
+    sqliteDb = new DatabaseSync(DB_PATH);
 
-  sqliteDb.exec('PRAGMA journal_mode = WAL;');
-  sqliteDb.exec('PRAGMA foreign_keys = ON;');
-  sqliteDb.exec('PRAGMA busy_timeout = 5000;');
+    sqliteDb.exec('PRAGMA journal_mode = WAL;');
+    sqliteDb.exec('PRAGMA foreign_keys = ON;');
+    sqliteDb.exec('PRAGMA busy_timeout = 5000;');
 
-  if (isServerless) {
-    console.warn('⚠️ [DB NOTICE] Running in serverless without DATABASE_URL. Using /tmp SQLite fallback.');
-    console.warn('⚠️ Please add DATABASE_URL (Neon/Supabase PostgreSQL) in Vercel Settings -> Environment Variables for persistent production storage.');
+    if (isServerless) {
+      console.warn('⚠️ [DB NOTICE] Running in serverless without DATABASE_URL. Using /tmp SQLite fallback.');
+      console.warn('⚠️ Please add DATABASE_URL (Neon/Supabase PostgreSQL) in Vercel Settings -> Environment Variables for persistent production storage.');
+    }
+  } catch (err: any) {
+    console.warn('⚠️ [DB NOTICE] SQLite not loaded (Node.js runtime environment):', err?.message);
   }
 }
 

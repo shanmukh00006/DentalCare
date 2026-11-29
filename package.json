@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "VIJAY'S DENTAL CARE — Comprehensive Dental Care & Orthodontics Web Platform",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "workspaces": [
     "client",
     "server"
