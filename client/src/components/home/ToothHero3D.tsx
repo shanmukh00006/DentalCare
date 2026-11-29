@@ -8,42 +8,43 @@ export const ToothHero3D: React.FC = () => {
   const [isInteracting, setIsInteracting] = useState<boolean>(false);
 
   useEffect(() => {
-    // Check for WebGL capability and reduced motion preference
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) {
-      setWebGLSupported(false);
-      return;
-    }
+    try {
+      // Check for WebGL capability and reduced motion preference
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) {
+        setWebGLSupported(false);
+        return;
+      }
 
-    const testCanvas = document.createElement('canvas');
-    const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
-    if (!gl) {
-      setWebGLSupported(false);
-      return;
-    }
+      const testCanvas = document.createElement('canvas');
+      const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
+      if (!gl) {
+        setWebGLSupported(false);
+        return;
+      }
 
-    const container = containerRef.current;
-    if (!container) return;
+      const container = containerRef.current;
+      if (!container) return;
 
-    let width = container.clientWidth || 340;
-    let height = container.clientHeight || 340;
+      let width = container.clientWidth || 340;
+      let height = container.clientHeight || 340;
 
-    // 1. Scene & Camera Setup
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.set(0, 0.5, 5.2);
+      // 1. Scene & Camera Setup
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
+      camera.position.set(0, 0.5, 5.2);
 
-    // 2. WebGL Renderer
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
+      // 2. WebGL Renderer
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setSize(width, height);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
 
     // 3. Studio Lighting
     // Ambient soft fill
@@ -288,6 +289,10 @@ export const ToothHero3D: React.FC = () => {
       }
       renderer.dispose();
     };
+    } catch (err) {
+      console.warn('WebGL initialization failed, falling back to 2D view:', err);
+      setWebGLSupported(false);
+    }
   }, []);
 
   if (!webGLSupported) {
