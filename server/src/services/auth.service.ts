@@ -22,9 +22,7 @@ export class AuthService {
     const normalizedEmail = (email || '').toLowerCase().trim();
     const isRecognizedAdmin =
       normalizedEmail === configuredAdminEmail ||
-      normalizedEmail === configuredDoctorEmail ||
-      normalizedEmail === 'admin@vijaydental.com' ||
-      normalizedEmail === 'admin';
+      normalizedEmail === configuredDoctorEmail;
 
     let user = await queryOne<{
       id: string;
@@ -43,7 +41,7 @@ export class AuthService {
       await execute(
         `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
          VALUES (?, ?, ?, 'admin', 1)
-         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+         ON CONFLICT (email) DO NOTHING`,
         [newAdminId, normalizedEmail, passwordHash]
       );
       user = await queryOne('SELECT * FROM admin_users WHERE LOWER(email) = LOWER(?)', [normalizedEmail]);
@@ -60,18 +58,23 @@ export class AuthService {
     }
 
     let computed = hashPassword(passwordPlain, salt);
+    const isMustChange = Boolean(
+      Number(user.must_change_password) === 1 ||
+      user.must_change_password === true ||
+      user.must_change_password === '1'
+    );
+
     if (computed !== storedHash) {
-      // If recognized admin uses the initial setup password, synchronize password hash and enforce rotation
-      if (isRecognizedAdmin && (passwordPlain === initialSetupPassword || passwordPlain === 'VijayDental@2026')) {
-        console.log(`[AUTH NOTICE] Synchronizing administrative setup password for ${normalizedEmail}...`);
+      // Only sync initial setup password if user has not rotated their password yet (must_change_password is active)
+      if (isRecognizedAdmin && isMustChange && passwordPlain === initialSetupPassword) {
+        console.log(`[AUTH NOTICE] Synchronizing initial setup password for ${normalizedEmail}...`);
         const newSalt = crypto.randomBytes(16).toString('hex');
         const newHash = `${newSalt}:${hashPassword(initialSetupPassword, newSalt)}`;
         await execute(
-          'UPDATE admin_users SET password_hash = ?, must_change_password = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+          'UPDATE admin_users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
           [newHash, user.id]
         );
         user.password_hash = newHash;
-        user.must_change_password = 1;
         computed = hashPassword(passwordPlain, newSalt);
       } else {
         await logAudit('LOGIN_FAILED', email, 'Incorrect password attempt', ip);
@@ -130,12 +133,10 @@ export class AuthService {
     );
     if (!user) return { success: false, error: 'User not found.' };
 
-    const initialSetupPassword = process.env.ADMIN_INITIAL_PASSWORD || 'VijayDental@2026';
     const [salt, storedHash] = user.password_hash.split(':');
     const matchesCurrent = hashPassword(currentPass, salt) === storedHash;
-    const matchesInitial = currentPass === initialSetupPassword || currentPass === 'VijayDental@2026';
 
-    if (!matchesCurrent && !matchesInitial) {
+    if (!matchesCurrent) {
       return { success: false, error: 'Current password does not match.' };
     }
 

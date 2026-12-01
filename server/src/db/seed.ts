@@ -28,10 +28,10 @@ export async function seedDatabase(): Promise<void> {
     await execute(
       `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
        VALUES (?, ?, ?, 'admin', 1)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+       ON CONFLICT (email) DO NOTHING`,
       [adminId, adminEmail, passwordHash]
     );
-    console.log(`✅ [SEED] Initialized/synced administrator account: ${adminEmail}`);
+    console.log(`✅ [SEED] Verified administrator account: ${adminEmail}`);
 
     // Seed Doctor account
     const doctorEmail = 'drjaganmohanvelaga@gmail.com';
@@ -42,10 +42,10 @@ export async function seedDatabase(): Promise<void> {
     await execute(
       `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
        VALUES (?, ?, ?, 'admin', 1)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+       ON CONFLICT (email) DO NOTHING`,
       [docAdminId, doctorEmail, docHash]
     );
-    console.log(`✅ [SEED] Initialized/synced doctor administrator account: ${doctorEmail}`);
+    console.log(`✅ [SEED] Verified doctor administrator account: ${doctorEmail}`);
 
     // 2. Seed Resident Doctors (Strict clinic credentials from Section 1)
     const doctors = [

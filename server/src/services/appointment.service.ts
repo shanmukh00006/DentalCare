@@ -312,8 +312,8 @@ export class AppointmentService {
     id: string,
     newStatus: string,
     changedBy: string,
-    notes?: string,
-    operatoryChair?: string
+    operatoryChair?: string,
+    notes?: string
   ): Promise<any> {
     return transaction(async () => {
       const current = await queryOne<{ status: string; op_token: string }>(
@@ -322,16 +322,24 @@ export class AppointmentService {
       );
 
       if (!current) {
-        throw new Error('Appointment not found.');
+        return null;
+      }
+
+      if (newStatus === 'cancelled' && ['completed', 'cancelled', 'rejected'].includes(current.status)) {
+        const err: any = new Error(`Appointment #${current.op_token} cannot be cancelled because its status is already ${current.status}.`);
+        err.statusCode = 400;
+        err.code = 'INVALID_STATUS_TRANSITION';
+        throw err;
       }
 
       await execute(
         `UPDATE appointments 
          SET status = ?, 
              operatory_chair = COALESCE(?, operatory_chair),
+             notes = COALESCE(?, notes),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [newStatus, operatoryChair || null, id]
+        [newStatus, operatoryChair || null, notes || null, id]
       );
 
       await execute(
@@ -340,7 +348,9 @@ export class AppointmentService {
         [`hist_${crypto.randomBytes(8).toString('hex')}`, id, current.status, newStatus, changedBy, notes || null]
       );
 
-      await logAudit('STATUS_UPDATED', changedBy, `Updated #${current.op_token} to ${newStatus}`);
+      const auditAction = newStatus === 'cancelled' ? 'APPOINTMENT_CANCELLED' : 'STATUS_UPDATED';
+      const auditDetail = `Updated #${current.op_token} from ${current.status} to ${newStatus}${notes ? ` (${notes})` : ''}`;
+      await logAudit(auditAction, changedBy, auditDetail);
 
       const updated = await queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,

@@ -13,8 +13,9 @@ router.get('/appointments', AdminController.getAppointments);
 // 6 Operational KPI Cards
 router.get('/stats', AdminController.getKPIStats);
 
-// 1-Click Status Progression
+// 1-Click Status Progression & Cancellation
 router.patch('/appointments/:id/status', AdminController.updateStatus);
+router.patch('/appointments/:id', AdminController.updateStatus);
 
 // In-Clinic Walk-In Admission
 router.post('/walkin', AdminController.createWalkIn);

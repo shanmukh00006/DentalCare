@@ -528,10 +528,10 @@ async function seedDatabase() {
     await execute(
       `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
        VALUES (?, ?, ?, 'admin', 1)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+       ON CONFLICT (email) DO NOTHING`,
       [adminId, adminEmail, passwordHash]
     );
-    console.log(`\u2705 [SEED] Initialized/synced administrator account: ${adminEmail}`);
+    console.log(`\u2705 [SEED] Verified administrator account: ${adminEmail}`);
     const doctorEmail = "drjaganmohanvelaga@gmail.com";
     const docSalt = crypto.randomBytes(16).toString("hex");
     const docHash = `${docSalt}:${hashPassword(adminInitialPassword, docSalt)}`;
@@ -539,10 +539,10 @@ async function seedDatabase() {
     await execute(
       `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
        VALUES (?, ?, ?, 'admin', 1)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+       ON CONFLICT (email) DO NOTHING`,
       [docAdminId, doctorEmail, docHash]
     );
-    console.log(`\u2705 [SEED] Initialized/synced doctor administrator account: ${doctorEmail}`);
+    console.log(`\u2705 [SEED] Verified doctor administrator account: ${doctorEmail}`);
     const doctors = [
       {
         id: "dr-jaganmohanarao",
@@ -1780,29 +1780,38 @@ var AppointmentService = class {
   /**
    * Update clinical lifecycle status (checked-in, waiting lounge, in-chair, completed, cancelled, rejected)
    */
-  static async updateStatus(id, newStatus, changedBy, notes, operatoryChair) {
+  static async updateStatus(id, newStatus, changedBy, operatoryChair, notes) {
     return transaction(async () => {
       const current = await queryOne(
         "SELECT status, op_token FROM appointments WHERE id = ?",
         [id]
       );
       if (!current) {
-        throw new Error("Appointment not found.");
+        return null;
+      }
+      if (newStatus === "cancelled" && ["completed", "cancelled", "rejected"].includes(current.status)) {
+        const err = new Error(`Appointment #${current.op_token} cannot be cancelled because its status is already ${current.status}.`);
+        err.statusCode = 400;
+        err.code = "INVALID_STATUS_TRANSITION";
+        throw err;
       }
       await execute(
         `UPDATE appointments 
          SET status = ?, 
              operatory_chair = COALESCE(?, operatory_chair),
+             notes = COALESCE(?, notes),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [newStatus, operatoryChair || null, id]
+        [newStatus, operatoryChair || null, notes || null, id]
       );
       await execute(
         `INSERT INTO appointment_status_history (id, appointment_id, from_status, to_status, changed_by, notes)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [`hist_${crypto4.randomBytes(8).toString("hex")}`, id, current.status, newStatus, changedBy, notes || null]
       );
-      await logAudit("STATUS_UPDATED", changedBy, `Updated #${current.op_token} to ${newStatus}`);
+      const auditAction = newStatus === "cancelled" ? "APPOINTMENT_CANCELLED" : "STATUS_UPDATED";
+      const auditDetail = `Updated #${current.op_token} from ${current.status} to ${newStatus}${notes ? ` (${notes})` : ""}`;
+      await logAudit(auditAction, changedBy, auditDetail);
       const updated = await queryOne(
         `SELECT a.*, p.name as patient_name, p.mobile, p.age, p.gender, p.email,
                 d.name as doctor_name, t.name as treatment_name
@@ -2279,7 +2288,7 @@ var AuthService = class {
     const configuredDoctorEmail = "drjaganmohanvelaga@gmail.com";
     const initialSetupPassword = process.env.ADMIN_INITIAL_PASSWORD || "VijayDental@2026";
     const normalizedEmail = (email || "").toLowerCase().trim();
-    const isRecognizedAdmin = normalizedEmail === configuredAdminEmail || normalizedEmail === configuredDoctorEmail || normalizedEmail === "admin@vijaydental.com" || normalizedEmail === "admin";
+    const isRecognizedAdmin = normalizedEmail === configuredAdminEmail || normalizedEmail === configuredDoctorEmail;
     let user = await queryOne("SELECT * FROM admin_users WHERE LOWER(email) = LOWER(?)", [normalizedEmail]);
     if (!user && isRecognizedAdmin) {
       console.log(`[AUTH NOTICE] Auto-provisioning initial account for ${normalizedEmail}...`);
@@ -2289,7 +2298,7 @@ var AuthService = class {
       await execute(
         `INSERT INTO admin_users (id, email, password_hash, role, must_change_password)
          VALUES (?, ?, ?, 'admin', 1)
-         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, must_change_password = 1`,
+         ON CONFLICT (email) DO NOTHING`,
         [newAdminId, normalizedEmail, passwordHash]
       );
       user = await queryOne("SELECT * FROM admin_users WHERE LOWER(email) = LOWER(?)", [normalizedEmail]);
@@ -2303,17 +2312,19 @@ var AuthService = class {
       return { success: false, error: "Authentication configuration error." };
     }
     let computed = hashPassword(passwordPlain, salt);
+    const isMustChange = Boolean(
+      Number(user.must_change_password) === 1 || user.must_change_password === true || user.must_change_password === "1"
+    );
     if (computed !== storedHash) {
-      if (isRecognizedAdmin && (passwordPlain === initialSetupPassword || passwordPlain === "VijayDental@2026")) {
-        console.log(`[AUTH NOTICE] Synchronizing administrative setup password for ${normalizedEmail}...`);
+      if (isRecognizedAdmin && isMustChange && passwordPlain === initialSetupPassword) {
+        console.log(`[AUTH NOTICE] Synchronizing initial setup password for ${normalizedEmail}...`);
         const newSalt = crypto6.randomBytes(16).toString("hex");
         const newHash = `${newSalt}:${hashPassword(initialSetupPassword, newSalt)}`;
         await execute(
-          "UPDATE admin_users SET password_hash = ?, must_change_password = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+          "UPDATE admin_users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
           [newHash, user.id]
         );
         user.password_hash = newHash;
-        user.must_change_password = 1;
         computed = hashPassword(passwordPlain, newSalt);
       } else {
         await logAudit("LOGIN_FAILED", email, "Incorrect password attempt", ip);
@@ -2360,11 +2371,9 @@ var AuthService = class {
       [userId]
     );
     if (!user) return { success: false, error: "User not found." };
-    const initialSetupPassword = process.env.ADMIN_INITIAL_PASSWORD || "VijayDental@2026";
     const [salt, storedHash] = user.password_hash.split(":");
     const matchesCurrent = hashPassword(currentPass, salt) === storedHash;
-    const matchesInitial = currentPass === initialSetupPassword || currentPass === "VijayDental@2026";
-    if (!matchesCurrent && !matchesInitial) {
+    if (!matchesCurrent) {
       return { success: false, error: "Current password does not match." };
     }
     const newSalt = crypto6.randomBytes(16).toString("hex");
@@ -2481,7 +2490,7 @@ var AdminController = class {
       const conditions = [];
       const params = [];
       if (search) {
-        conditions.push("(p.name LIKE ? OR p.mobile LIKE ? OR a.op_token LIKE ?)");
+        conditions.push("(LOWER(p.name) LIKE LOWER(?) OR p.mobile LIKE ? OR LOWER(a.op_token) LIKE LOWER(?))");
         const searchPattern = `%${search}%`;
         params.push(searchPattern, searchPattern, searchPattern);
       }
@@ -2706,6 +2715,7 @@ router3.use(requireAuth);
 router3.get("/appointments", AdminController.getAppointments);
 router3.get("/stats", AdminController.getKPIStats);
 router3.patch("/appointments/:id/status", AdminController.updateStatus);
+router3.patch("/appointments/:id", AdminController.updateStatus);
 router3.post("/walkin", AdminController.createWalkIn);
 router3.post("/appointments/:id/approve", AdminController.approveCustomRequest);
 router3.post("/appointments/:id/reject", AdminController.rejectCustomRequest);
@@ -2845,6 +2855,15 @@ function errorHandler(err, req, res, next) {
       success: false,
       error: "This appointment slot was just reserved by another patient. Please pick another available time slot.",
       code: "SLOT_ALREADY_BOOKED",
+      requestId: reqId
+    });
+    return;
+  }
+  if (typeof err?.statusCode === "number" && err.statusCode >= 400 && err.statusCode < 500) {
+    res.status(err.statusCode).json({
+      success: false,
+      error: err.message || "Invalid request.",
+      ...err.code ? { code: err.code } : {},
       requestId: reqId
     });
     return;

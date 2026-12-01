@@ -201,6 +201,19 @@ export async function checkAdminSession(): Promise<{
   return request('/auth/session');
 }
 
+export async function changeAdminPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ success: boolean; message: string }> {
+  return request('/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
 export async function fetchAdminAppointments(filters: {
   search?: string;
   status?: string;
@@ -274,4 +287,33 @@ export async function rejectCustomRequest(
 
 export function getCSVExportUrl(): string {
   return `${API_BASE}/admin/export-csv`;
+}
+
+export async function downloadAdminCSV(): Promise<void> {
+  const headers = new Headers();
+  const authToken = typeof window !== 'undefined' ? localStorage.getItem('vdc_auth_token') : null;
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+
+  const response = await fetch(`${API_BASE}/admin/export-csv`, {
+    method: 'GET',
+    headers,
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: Failed to export appointments CSV`);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStr = new Date().toISOString().split('T')[0];
+  a.href = url;
+  a.download = `VDC_Appointments_${dateStr}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }

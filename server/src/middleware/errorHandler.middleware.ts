@@ -57,6 +57,17 @@ export function errorHandler(
     return;
   }
 
+  // Handle explicit 4xx domain errors thrown by services
+  if (typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 500) {
+    res.status(err.statusCode).json({
+      success: false,
+      error: err.message || 'Invalid request.',
+      ...(err.code ? { code: err.code } : {}),
+      requestId: reqId,
+    });
+    return;
+  }
+
   // Log full stack trace on the server side only
   console.error(`❌ [SERVER ERROR] [REQ:${reqId}] ${req.method} ${req.originalUrl}`);
   console.error(err?.stack || err);

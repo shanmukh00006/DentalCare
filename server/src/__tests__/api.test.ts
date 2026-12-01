@@ -5,7 +5,7 @@ import { runMigrations } from '../db/migrate.js';
 import { seedDatabase } from '../db/seed.js';
 import { generateAppointmentPDF } from '../services/pdf.service.js';
 import { generateICS } from '../services/calendar.service.js';
-import { execute } from '../db/index.js';
+import { execute, queryOne } from '../db/index.js';
 
 const TEST_ADMIN_PASSWORD = 'TestAdminPassword123!';
 
@@ -14,8 +14,8 @@ beforeAll(async () => {
   await runMigrations();
   await execute("DELETE FROM admin_users WHERE email = 'vijaydental2026@gmail.com'");
   await seedDatabase();
-  await execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15')");
-  await execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '98888%'");
+  await execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15', '2026-12-20')");
+  await execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '%98888%'");
 });
 
 describe("Vijay's Dental Care API Suite", () => {
@@ -243,5 +243,177 @@ describe("Vijay's Dental Care API Suite", () => {
       .send({ mobile: '9848012345' });
     expect(patientRes.status).toBe(404);
     expect(patientRes.body.code).toBe('ENDPOINT_RETIRED');
+  });
+
+  it('ADMIN CANCEL FLOW: Cancelling a booked appointment frees the slot for rebooking and records audit trail', async () => {
+    // 1. Login as admin
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'vijaydental2026@gmail.com',
+        password: TEST_ADMIN_PASSWORD,
+      });
+    expect(loginRes.status).toBe(200);
+    const adminToken = loginRes.body.token;
+    expect(adminToken).toBeDefined();
+
+    // 2. Book an appointment for a dedicated slot
+    const bookRes = await request(app)
+      .post('/api/appointments')
+      .send({
+        patient_name: 'Cancel Test Patient',
+        mobile: '9888877777',
+        age: 29,
+        gender: 'Female',
+        email: 'cancel.test@gmail.com',
+        doctor_id: 'dr-jaganmohanarao',
+        treatment_id: 'consultation',
+        appointment_date: '2026-12-20',
+        appointment_time: '06:00 PM',
+        shift: 'evening',
+        consent_privacy: true,
+      });
+    expect(bookRes.status).toBe(201);
+    const apptId = bookRes.body.appointment.id;
+    const apptToken = bookRes.body.appointment.op_token;
+
+    // 3. Verify ICS endpoint works for booked appointment
+    const icsRes = await request(app).get(
+      `/api/appointments/${apptToken}/ics?key=${bookRes.body.appointment.access_key}`
+    );
+    expect(icsRes.status).toBe(200);
+    expect(icsRes.headers['content-type']).toContain('text/calendar');
+
+    // 4. Verify slot is currently blocked for another patient
+    const conflictRes = await request(app)
+      .post('/api/appointments')
+      .send({
+        patient_name: 'Second Patient Blocked',
+        mobile: '9888866666',
+        age: 34,
+        gender: 'Male',
+        email: 'second.blocked@gmail.com',
+        doctor_id: 'dr-jaganmohanarao',
+        treatment_id: 'consultation',
+        appointment_date: '2026-12-20',
+        appointment_time: '06:00 PM',
+        shift: 'evening',
+        consent_privacy: true,
+      });
+    expect(conflictRes.status).toBe(409);
+
+    // 5. Admin cancels the appointment
+    const cancelRes = await request(app)
+      .patch(`/api/admin/appointments/${apptId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        status: 'cancelled',
+        notes: 'Patient requested cancellation by phone',
+      });
+    expect(cancelRes.status).toBe(200);
+    expect(cancelRes.body.success).toBe(true);
+    expect(cancelRes.body.appointment.status).toBe('cancelled');
+    expect(cancelRes.body.appointment.notes).toBe('Patient requested cancellation by phone');
+
+    // 6. Verify audit log & status history recorded cancellation
+    const auditEntry = await queryOne<{ action: string; details: string }>(
+      "SELECT action, details FROM audit_logs WHERE action = 'APPOINTMENT_CANCELLED' AND details LIKE ? ORDER BY created_at DESC LIMIT 1",
+      [`%${apptToken}%`]
+    );
+    expect(auditEntry).not.toBeNull();
+    expect(auditEntry?.action).toBe('APPOINTMENT_CANCELLED');
+
+    // 7. Attempting to cancel an already cancelled appointment is rejected cleanly (400)
+    const doubleCancelRes = await request(app)
+      .patch(`/api/admin/appointments/${apptId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'cancelled' });
+    expect(doubleCancelRes.status).toBe(400);
+    expect(doubleCancelRes.body.code).toBe('INVALID_STATUS_TRANSITION');
+
+    // 8. Rebooking the exact same freed slot now succeeds (201)
+    const rebookRes = await request(app)
+      .post('/api/appointments')
+      .send({
+        patient_name: 'Rebook Patient Success',
+        mobile: '9888855555',
+        age: 31,
+        gender: 'Male',
+        email: 'rebook.success@gmail.com',
+        doctor_id: 'dr-jaganmohanarao',
+        treatment_id: 'rct',
+        appointment_date: '2026-12-20',
+        appointment_time: '06:00 PM',
+        shift: 'evening',
+        consent_privacy: true,
+      });
+    expect(rebookRes.status).toBe(201);
+    expect(rebookRes.body.appointment.status).toBe('booked');
+
+    // 9. Admin Check-In -> To Chair -> Complete flow with operatory_chair preservation
+    const newId = rebookRes.body.appointment.id;
+    const checkInRes = await request(app)
+      .patch(`/api/admin/appointments/${newId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'waiting_lounge' });
+    expect(checkInRes.status).toBe(200);
+    expect(checkInRes.body.appointment.status).toBe('waiting_lounge');
+
+    const toChairRes = await request(app)
+      .patch(`/api/admin/appointments/${newId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'in_chair', operatory_chair: 'Dental Chair 2' });
+    expect(toChairRes.status).toBe(200);
+    expect(toChairRes.body.appointment.status).toBe('in_chair');
+    expect(toChairRes.body.appointment.operatory_chair).toBe('Dental Chair 2');
+
+    const completeRes = await request(app)
+      .patch(`/api/admin/appointments/${newId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'completed' });
+    expect(completeRes.status).toBe(200);
+    expect(completeRes.body.appointment.status).toBe('completed');
+  });
+
+  it('ADMIN AUTH & SEED INTEGRITY: Password change persists across re-seeding', async () => {
+    const loginRes = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'vijaydental2026@gmail.com',
+        password: TEST_ADMIN_PASSWORD,
+      });
+    expect(loginRes.status).toBe(200);
+    const token = loginRes.body.token;
+
+    const updatedPassword = 'UpdatedSecurePassword@2026';
+    const changeRes = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        current_password: TEST_ADMIN_PASSWORD,
+        new_password: updatedPassword,
+      });
+    expect(changeRes.status).toBe(200);
+    expect(changeRes.body.success).toBe(true);
+
+    // Re-running seedDatabase (like a serverless cold start) must NOT overwrite rotated password
+    await seedDatabase();
+
+    const oldPassLogin = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'vijaydental2026@gmail.com',
+        password: TEST_ADMIN_PASSWORD,
+      });
+    expect(oldPassLogin.status).toBe(401);
+
+    const newPassLogin = await request(app)
+      .post('/api/auth/login')
+      .send({
+        email: 'vijaydental2026@gmail.com',
+        password: updatedPassword,
+      });
+    expect(newPassLogin.status).toBe(200);
+    expect(newPassLogin.body.user.must_change_password).toBe(false);
   });
 });

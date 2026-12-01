@@ -19,20 +19,23 @@ import {
   X,
   ShieldCheck,
   ChevronRight,
-  Filter
+  Filter,
+  Loader2,
+  Ban,
+  KeyRound
 } from 'lucide-react';
 import { Appointment, AdminStats, AdminUser } from '../types';
 import { 
   checkAdminSession, 
   logoutAdmin, 
+  changeAdminPassword,
   fetchAdminAppointments, 
   fetchAdminKPIStats, 
   updateAppointmentStatus, 
   createWalkInAppointment,
   approveCustomRequest,
   rejectCustomRequest,
-  getCSVExportUrl,
-  getPDFDownloadUrl
+  downloadAdminCSV
 } from '../services/api';
 import { WatermarkedOPSlip } from '../components/shared/WatermarkedOPSlip';
 import { CLINIC_DETAILS, DOCTORS, TREATMENTS } from '../constants/clinic';
@@ -58,6 +61,27 @@ export const AdminDashboardPage: React.FC = () => {
   const [selectedSlipAppointment, setSelectedSlipAppointment] = useState<Appointment | null>(null);
   const [walkInModalOpen, setWalkInModalOpen] = useState(false);
   const [approveModalOpen, setApproveModalOpen] = useState<Appointment | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Action & Feedback States
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const showToast = (type: 'success' | 'error', message: string) => {
+    setToast({ type, message });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   // Walk-in Form State
   const [walkInData, setWalkInData] = useState({
@@ -127,17 +151,82 @@ export const AdminDashboardPage: React.FC = () => {
     navigate('/admin/login');
   };
 
-  const handleStatusChange = async (id: string, newStatus: string, chair?: string) => {
+  const handleStatusChange = async (id: string, newStatus: string, chair?: string, notes?: string) => {
+    setUpdatingId(id);
     try {
-      const res = await updateAppointmentStatus(id, newStatus, chair);
+      const res = await updateAppointmentStatus(id, newStatus, chair, notes);
       if (res.success) {
-        setAppointments((prev) =>
-          prev.map((app) => (app.id === id ? res.appointment : app))
-        );
-        fetchAdminKPIStats().then(setStats);
+        await loadDashboardData();
+        const label =
+          newStatus === 'cancelled'
+            ? `Appointment #${res.appointment.op_token} cancelled and slot freed.`
+            : newStatus === 'waiting_lounge'
+              ? `Patient #${res.appointment.op_token} checked in to Waiting Lounge.`
+              : newStatus === 'in_chair'
+                ? `Patient #${res.appointment.op_token} moved to Dental Chair.`
+                : newStatus === 'completed'
+                  ? `Consultation #${res.appointment.op_token} marked Completed.`
+                  : `Appointment #${res.appointment.op_token} updated to ${newStatus.replace('_', ' ')}.`;
+        showToast('success', label);
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      showToast('error', err?.message || 'Failed to update appointment status');
+      return false;
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleConfirmCancel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    const reasonText = cancelReason.trim() || 'Cancelled by clinic reception / admin';
+    const ok = await handleStatusChange(cancelTarget.id, 'cancelled', undefined, reasonText);
+    if (ok) {
+      setCancelTarget(null);
+      setCancelReason('');
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    if (passwordForm.next.length < 8) {
+      setPasswordError('New password must be at least 8 characters long.');
+      return;
+    }
+    if (passwordForm.next !== passwordForm.confirm) {
+      setPasswordError('New password and confirmation do not match.');
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      const res = await changeAdminPassword(passwordForm.current, passwordForm.next);
+      if (res.success) {
+        setCurrentUser((prev) => (prev ? { ...prev, must_change_password: false } : prev));
+        setPasswordModalOpen(false);
+        setPasswordForm({ current: '', next: '', confirm: '' });
+        showToast('success', 'Administrator password updated successfully.');
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to update status');
+      setPasswordError(err?.message || 'Failed to update password.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const handleExportCSV = async () => {
+    setExportingCsv(true);
+    try {
+      await downloadAdminCSV();
+      showToast('success', 'Appointments CSV exported successfully.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Failed to export CSV');
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -164,14 +253,16 @@ export const AdminDashboardPage: React.FC = () => {
           operatory_chair: 'Dental Chair 1',
           chief_complaint: '',
         });
-        loadDashboardData();
+        await loadDashboardData();
+        showToast('success', `Walk-in patient #${res.appointment.op_token} admitted to queue.`);
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to admit walk-in patient');
+      showToast('error', err?.message || 'Failed to admit walk-in patient');
     }
   };
 
   const handleApproveCustom = async (app: Appointment) => {
+    setUpdatingId(app.id);
     try {
       const res = await approveCustomRequest(app.id, {
         appointment_date: app.appointment_date,
@@ -181,21 +272,28 @@ export const AdminDashboardPage: React.FC = () => {
       });
       if (res.success) {
         setApproveModalOpen(null);
-        loadDashboardData();
+        await loadDashboardData();
+        showToast('success', `Custom request #${app.op_token} approved.`);
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to approve custom request');
+      showToast('error', err?.message || 'Failed to approve custom request');
+    } finally {
+      setUpdatingId(null);
     }
   };
 
   const handleRejectCustom = async (id: string) => {
     const reason = prompt('Please enter reason for declining this custom timing request:');
     if (!reason) return;
+    setUpdatingId(id);
     try {
       await rejectCustomRequest(id, reason);
-      loadDashboardData();
+      await loadDashboardData();
+      showToast('success', 'Custom timing request declined.');
     } catch (err: any) {
-      alert(err?.message || 'Failed to reject request');
+      showToast('error', err?.message || 'Failed to reject request');
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -252,6 +350,18 @@ export const AdminDashboardPage: React.FC = () => {
               </button>
 
               <button
+                onClick={() => {
+                  setPasswordError(null);
+                  setPasswordModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5"
+                title="Change Password"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-teal-300" />
+                <span className="hidden sm:inline">Password</span>
+              </button>
+
+              <button
                 onClick={handleLogout}
                 className="px-3 py-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white text-xs font-bold transition flex items-center gap-1.5"
               >
@@ -262,7 +372,56 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-6">
+
+          {/* Mandatory First-Login Password Rotation Notice */}
+          {currentUser?.must_change_password && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-2.5 text-xs">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                <div>
+                  <strong className="font-extrabold">Security Action Required:</strong> You are using the initial setup password. Please update your administrator password for clinic security.
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setPasswordError(null);
+                  setPasswordModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black transition"
+              >
+                Update Password Now
+              </button>
+            </div>
+          )}
+
+          {/* Toast Feedback Banner */}
+          {toast && (
+            <div
+              role="status"
+              className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 shadow-md animate-in fade-in ${
+                toast.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {toast.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
+                <span>{toast.message}</span>
+              </div>
+              <button
+                onClick={() => setToast(null)}
+                className="p-1 rounded-lg hover:bg-black/5 transition"
+                aria-label="Dismiss notification"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           
           {/* 6 Operational KPI Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
@@ -370,13 +529,15 @@ export const AdminDashboardPage: React.FC = () => {
               </button>
 
               {/* Export CSV */}
-              <a
-                href={getCSVExportUrl()}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition flex items-center gap-1.5"
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                disabled={exportingCsv}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-500 text-white font-bold text-xs transition flex items-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </a>
+                {exportingCsv ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                <span>{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+              </button>
             </div>
           </div>
 
@@ -405,6 +566,8 @@ export const AdminDashboardPage: React.FC = () => {
                   ) : (
                     appointments.map((app) => {
                       const isPending = app.status === 'pending_approval';
+                      const isCancellable = ['booked', 'checked_in', 'waiting_lounge', 'in_chair'].includes(app.status);
+                      const isRowUpdating = updatingId === app.id;
                       return (
                         <tr key={app.id} className="hover:bg-slate-50/80 transition">
                           {/* Token */}
@@ -455,9 +618,13 @@ export const AdminDashboardPage: React.FC = () => {
                                   ? 'bg-indigo-100 text-indigo-900 animate-pulse'
                                   : app.status === 'waiting_lounge'
                                     ? 'bg-amber-100 text-amber-900'
-                                    : app.status === 'pending_approval'
-                                      ? 'bg-rose-100 text-rose-900'
-                                      : 'bg-teal-100 text-teal-900'
+                                    : app.status === 'cancelled' || app.status === 'rejected'
+                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                      : app.status === 'no_show'
+                                        ? 'bg-slate-200 text-slate-700'
+                                        : app.status === 'pending_approval'
+                                          ? 'bg-rose-100 text-rose-900'
+                                          : 'bg-teal-100 text-teal-900'
                             }`}>
                               {app.status.replace('_', ' ')}
                             </span>
@@ -470,54 +637,80 @@ export const AdminDashboardPage: React.FC = () => {
                           <td className="py-3.5 px-4 text-right space-x-1">
                             {/* If pending approval */}
                             {isPending ? (
-                              <div className="inline-flex gap-1">
+                              <div className="inline-flex items-center gap-1.5">
                                 <button
                                   onClick={() => handleApproveCustom(app)}
-                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px]"
+                                  disabled={isRowUpdating}
+                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[11px]"
                                 >
                                   Approve
                                 </button>
                                 <button
                                   onClick={() => handleRejectCustom(app.id)}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px]"
+                                  disabled={isRowUpdating}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-[11px]"
                                 >
                                   Decline
                                 </button>
                               </div>
                             ) : (
-                              /* 1-Click Status Progression Pipeline */
-                              <div className="inline-flex gap-1">
-                                {app.status === 'booked' && (
+                              /* 1-Click Status Progression Pipeline + Cancel Action */
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {(app.status === 'booked' || app.status === 'checked_in') && (
                                   <button
                                     onClick={() => handleStatusChange(app.id, 'waiting_lounge')}
-                                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10px]"
+                                    disabled={isRowUpdating}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-[10px] transition"
                                   >
-                                    Check In
+                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    <span>Check In</span>
                                   </button>
                                 )}
 
                                 {app.status === 'waiting_lounge' && (
                                   <button
                                     onClick={() => handleStatusChange(app.id, 'in_chair', 'Dental Chair 1')}
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px]"
+                                    disabled={isRowUpdating}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
                                   >
-                                    To Chair
+                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    <span>To Chair</span>
                                   </button>
                                 )}
 
                                 {app.status === 'in_chair' && (
                                   <button
                                     onClick={() => handleStatusChange(app.id, 'completed')}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]"
+                                    disabled={isRowUpdating}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
                                   >
-                                    Complete
+                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                    <span>Complete</span>
+                                  </button>
+                                )}
+
+                                {isCancellable && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCancelReason('');
+                                      setCancelTarget(app);
+                                    }}
+                                    disabled={isRowUpdating}
+                                    title="Cancel Appointment & Free Slot"
+                                    aria-label={`Cancel appointment ${app.op_token}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 disabled:opacity-50 font-bold text-[10px] transition"
+                                  >
+                                    <Ban className="w-3 h-3" />
+                                    <span>Cancel</span>
                                   </button>
                                 )}
 
                                 <button
                                   onClick={() => setSelectedSlipAppointment(app)}
-                                  className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                                   title="Print OP Slip"
+                                  aria-label={`Print OP slip ${app.op_token}`}
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
@@ -662,6 +855,156 @@ export const AdminDashboardPage: React.FC = () => {
                     className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black shadow-xs"
                   >
                     Admit to Queue
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Confirm Appointment Cancellation */}
+        {cancelTarget && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 text-left shadow-2xl border border-slate-200">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-sm text-slate-900">Confirm Appointment Cancellation</h3>
+                    <p className="text-[11px] text-slate-500">Token #{cancelTarget.op_token}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  disabled={updatingId === cancelTarget.id}
+                  className="p-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                <div><span className="text-slate-500">Patient:</span> <strong className="text-slate-900">{cancelTarget.patient_name}</strong> ({cancelTarget.mobile})</div>
+                <div><span className="text-slate-500">Doctor:</span> <strong className="text-slate-900">{cancelTarget.doctor_name}</strong></div>
+                <div><span className="text-slate-500">Slot:</span> <strong className="text-teal-700">{cancelTarget.appointment_date} @ {cancelTarget.appointment_time}</strong></div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Cancelling this appointment will mark token <strong>#{cancelTarget.op_token}</strong> as <strong>Cancelled</strong> and immediately free this time slot for other patients.
+              </p>
+
+              <form onSubmit={handleConfirmCancel} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Cancellation Reason (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                    placeholder="e.g. Patient requested reschedule / no longer able to visit"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setCancelTarget(null)}
+                    disabled={updatingId === cancelTarget.id}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition"
+                  >
+                    Keep Appointment
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={updatingId === cancelTarget.id}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-rose-400 text-white text-xs font-black shadow-xs transition"
+                  >
+                    {updatingId === cancelTarget.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{updatingId === cancelTarget.id ? 'Cancelling...' : 'Confirm Cancellation'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Change Administrator Password */}
+        {passwordModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+            <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 text-left shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-teal-600" />
+                  <h3 className="font-black text-sm text-[#0F2942]">Update Administrator Password</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="p-1 rounded-xl bg-slate-100 text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {passwordError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                  {passwordError}
+                </div>
+              )}
+
+              <form onSubmit={handlePasswordSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Current Password *</label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordForm.current}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, current: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">New Password (min 8 chars) *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={passwordForm.next}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, next: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Confirm New Password *</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={passwordForm.confirm}
+                    onChange={(e) => setPasswordForm({ ...passwordForm, confirm: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPasswordModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={passwordSaving}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#0F2942] hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-black"
+                  >
+                    {passwordSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{passwordSaving ? 'Saving...' : 'Save Password'}</span>
                   </button>
                 </div>
               </form>

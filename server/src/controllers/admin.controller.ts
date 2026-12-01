@@ -24,7 +24,7 @@ export class AdminController {
       const params: any[] = [];
 
       if (search) {
-        conditions.push('(p.name LIKE ? OR p.mobile LIKE ? OR a.op_token LIKE ?)');
+        conditions.push('(LOWER(p.name) LIKE LOWER(?) OR p.mobile LIKE ? OR LOWER(a.op_token) LIKE LOWER(?))');
         const searchPattern = `%${search}%`;
         params.push(searchPattern, searchPattern, searchPattern);
       }
