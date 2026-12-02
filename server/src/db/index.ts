@@ -251,8 +251,8 @@ export async function transaction<T>(fn: () => Promise<T>): Promise<T> {
  * Generate sequential OP Token: VDC-{YEAR}-{NNN}
  * Atomic across both engines via ON CONFLICT ... RETURNING
  */
-export async function generateOPToken(): Promise<string> {
-  const currentYear = new Date().getFullYear();
+export async function generateOPToken(targetYear?: number): Promise<string> {
+  const currentYear = targetYear || new Date().getFullYear();
 
   return transaction(async () => {
     const upsertSql = `

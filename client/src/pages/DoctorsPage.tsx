@@ -69,7 +69,7 @@ export const DoctorsPage: React.FC<DoctorsPageProps> = ({ onOpenBookingModal }) 
                     className="w-full py-3 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs shadow-md transition flex items-center justify-center gap-2 active:scale-95"
                   >
                     <Calendar className="w-4 h-4" />
-                    <span>Book Appointment with {doc.name.split(' ')[1]}</span>
+                    <span>Book Appointment with {doc.bookingName}</span>
                   </button>
                 </div>
               </div>

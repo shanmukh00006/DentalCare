@@ -18,6 +18,29 @@ export interface PDFAppointmentData {
   created_at: string;
 }
 
+function formatPdfBookingDate(raw?: string): string {
+  const str = String(raw || '').trim();
+  const parsed = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)
+    ? new Date(str.replace(' ', 'T') + 'Z')
+    : str
+      ? new Date(str)
+      : new Date();
+  const safeDate = isNaN(parsed.getTime()) ? new Date() : parsed;
+  try {
+    return safeDate.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return safeDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+}
+
 export function generateAppointmentPDF(data: PDFAppointmentData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     try {
@@ -61,12 +84,17 @@ export function generateAppointmentPDF(data: PDFAppointmentData): Promise<Buffer
       doc.text("Emergency Helpline & WhatsApp: +91 95509 54235 | Email: drjaganmohanvelaga@gmail.com", 60, 102);
 
       // --- Title Banner ---
+      const bookedOnFormatted = formatPdfBookingDate(data.created_at);
       doc.rect(45, 128, 505, 30).fill('#F0FDFA');
       doc.strokeColor('#CCFBF1').lineWidth(1).rect(45, 128, 505, 30).stroke();
       doc.fillColor('#0F2942');
       doc.font('Helvetica-Bold');
-      doc.fontSize(11);
+      doc.fontSize(10.5);
       doc.text("OUTPATIENT (OP) APPOINTMENT CONFIRMATION SLIP", 55, 137);
+      doc.font('Helvetica');
+      doc.fontSize(8.5);
+      doc.fillColor('#0F766E');
+      doc.text(`Booked On: ${bookedOnFormatted}`, 335, 138, { width: 205, align: 'right' });
 
       // --- Token & Booking Metadata ---
       doc.rect(45, 168, 505, 45).fill('#F8FAFC');
@@ -121,17 +149,22 @@ export function generateAppointmentPDF(data: PDFAppointmentData): Promise<Buffer
         y += rowHeight;
       };
 
-      drawRow("Patient Full Name", data.patient_name, false);
-      drawRow("Age & Gender", `${data.age} Years • ${data.gender}`, true);
-      drawRow("Contact Mobile", `${data.mobile} (Verified Indian Mobile)`, false);
-      if (data.email) drawRow("Email Address", data.email, true);
-      drawRow("Consulting Doctor", data.doctor_name, !data.email);
-      drawRow("Clinical Procedure", data.treatment_name, Boolean(data.email));
-      drawRow("Appointment Date", `${data.appointment_date} (${data.shift.toUpperCase()} SHIFT)`, !data.email);
-      drawRow("Scheduled Time Slot", data.appointment_time, Boolean(data.email));
+      const rows: Array<[string, string]> = [
+        ["Patient Full Name", data.patient_name],
+        ["Age & Gender", `${data.age} Years • ${data.gender}`],
+        ["Contact Mobile", `${data.mobile} (Verified Indian Mobile)`],
+      ];
+      if (data.email) rows.push(["Email Address", data.email]);
+      rows.push(["Consulting Doctor", data.doctor_name]);
+      rows.push(["Clinical Procedure", data.treatment_name]);
+      rows.push(["Appointment Date", `${data.appointment_date} (${data.shift.toUpperCase()} SHIFT)`]);
+      rows.push(["Scheduled Time Slot", data.appointment_time]);
+      rows.push(["Booking Date (Issued)", bookedOnFormatted]);
       if (data.chief_complaint) {
-        drawRow("Chief Complaint / Notes", data.chief_complaint, !data.email);
+        rows.push(["Chief Complaint / Notes", data.chief_complaint]);
       }
+
+      rows.forEach(([label, value], idx) => drawRow(label, value, idx % 2 === 1));
 
       y += 12;
 

@@ -882,8 +882,8 @@ async function transaction(fn) {
   }
   throw new Error("Database client not initialized");
 }
-async function generateOPToken() {
-  const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
+async function generateOPToken(targetYear) {
+  const currentYear = targetYear || (/* @__PURE__ */ new Date()).getFullYear();
   return transaction(async () => {
     const upsertSql = `
       INSERT INTO op_token_counters (year, last_number)
@@ -1103,6 +1103,24 @@ import crypto2 from "node:crypto";
 
 // src/services/pdf.service.ts
 import PDFDocument from "pdfkit";
+function formatPdfBookingDate(raw) {
+  const str = String(raw || "").trim();
+  const parsed = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str) ? /* @__PURE__ */ new Date(str.replace(" ", "T") + "Z") : str ? new Date(str) : /* @__PURE__ */ new Date();
+  const safeDate = isNaN(parsed.getTime()) ? /* @__PURE__ */ new Date() : parsed;
+  try {
+    return safeDate.toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true
+    });
+  } catch {
+    return safeDate.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+}
 function generateAppointmentPDF(data) {
   return new Promise((resolve, reject) => {
     try {
@@ -1137,12 +1155,17 @@ function generateAppointmentPDF(data) {
       doc.fillColor("#94A3B8");
       doc.text("Bunglow Road, Opp. Sri Chaitanya School, NSP Colony, Addanki, AP 523201", 60, 90);
       doc.text("Emergency Helpline & WhatsApp: +91 95509 54235 | Email: drjaganmohanvelaga@gmail.com", 60, 102);
+      const bookedOnFormatted = formatPdfBookingDate(data.created_at);
       doc.rect(45, 128, 505, 30).fill("#F0FDFA");
       doc.strokeColor("#CCFBF1").lineWidth(1).rect(45, 128, 505, 30).stroke();
       doc.fillColor("#0F2942");
       doc.font("Helvetica-Bold");
-      doc.fontSize(11);
+      doc.fontSize(10.5);
       doc.text("OUTPATIENT (OP) APPOINTMENT CONFIRMATION SLIP", 55, 137);
+      doc.font("Helvetica");
+      doc.fontSize(8.5);
+      doc.fillColor("#0F766E");
+      doc.text(`Booked On: ${bookedOnFormatted}`, 335, 138, { width: 205, align: "right" });
       doc.rect(45, 168, 505, 45).fill("#F8FAFC");
       doc.strokeColor("#E2E8F0").lineWidth(1).rect(45, 168, 505, 45).stroke();
       doc.fillColor("#0D9488");
@@ -1185,17 +1208,21 @@ function generateAppointmentPDF(data) {
         doc.text(value, 200, y + 7, { width: 340, ellipsis: true });
         y += rowHeight;
       };
-      drawRow("Patient Full Name", data.patient_name, false);
-      drawRow("Age & Gender", `${data.age} Years \u2022 ${data.gender}`, true);
-      drawRow("Contact Mobile", `${data.mobile} (Verified Indian Mobile)`, false);
-      if (data.email) drawRow("Email Address", data.email, true);
-      drawRow("Consulting Doctor", data.doctor_name, !data.email);
-      drawRow("Clinical Procedure", data.treatment_name, Boolean(data.email));
-      drawRow("Appointment Date", `${data.appointment_date} (${data.shift.toUpperCase()} SHIFT)`, !data.email);
-      drawRow("Scheduled Time Slot", data.appointment_time, Boolean(data.email));
+      const rows = [
+        ["Patient Full Name", data.patient_name],
+        ["Age & Gender", `${data.age} Years \u2022 ${data.gender}`],
+        ["Contact Mobile", `${data.mobile} (Verified Indian Mobile)`]
+      ];
+      if (data.email) rows.push(["Email Address", data.email]);
+      rows.push(["Consulting Doctor", data.doctor_name]);
+      rows.push(["Clinical Procedure", data.treatment_name]);
+      rows.push(["Appointment Date", `${data.appointment_date} (${data.shift.toUpperCase()} SHIFT)`]);
+      rows.push(["Scheduled Time Slot", data.appointment_time]);
+      rows.push(["Booking Date (Issued)", bookedOnFormatted]);
       if (data.chief_complaint) {
-        drawRow("Chief Complaint / Notes", data.chief_complaint, !data.email);
+        rows.push(["Chief Complaint / Notes", data.chief_complaint]);
       }
+      rows.forEach(([label, value], idx) => drawRow(label, value, idx % 2 === 1));
       y += 12;
       doc.rect(45, y, 505, 42).fill("#FFFBEB");
       doc.strokeColor("#FEF3C7").lineWidth(1).rect(45, y, 505, 42).stroke();
@@ -1547,6 +1574,18 @@ async function logAudit(action, actor, details, reqOrIp) {
 }
 
 // src/services/appointment.service.ts
+function resolveOPTokenYear(appointmentDate) {
+  const currentYear = (/* @__PURE__ */ new Date()).getFullYear();
+  if (!appointmentDate) return currentYear;
+  const match = appointmentDate.match(/\b(20\d{2})\b/);
+  if (match) {
+    const parsedYear = Number(match[1]);
+    if (parsedYear >= currentYear) {
+      return parsedYear;
+    }
+  }
+  return currentYear;
+}
 var AppointmentService = class {
   /**
    * Book a clinical appointment atomically with strict concurrency validation
@@ -1632,7 +1671,8 @@ var AppointmentService = class {
         );
       }
       console.log(`\u{1F464} [PATIENT_UPSERTED] [REQ:${reqId}] Patient ID: ${patientId}`);
-      const opToken = await generateOPToken();
+      const tokenYear = resolveOPTokenYear(input.appointment_date);
+      const opToken = await generateOPToken(tokenYear);
       const appointmentId = `app_${crypto4.randomBytes(8).toString("hex")}`;
       const initialStatus = input.is_custom_timing || input.is_urgent ? "pending_approval" : "booked";
       const chair = initialStatus === "booked" ? "Dental Chair 1" : "Unassigned";
@@ -1736,7 +1776,8 @@ var AppointmentService = class {
           [patientId, input.patient_name.trim(), formattedMobile, input.age, input.gender, input.email || null]
         );
       }
-      const opToken = await generateOPToken();
+      const tokenYear = resolveOPTokenYear(input.appointment_date);
+      const opToken = await generateOPToken(tokenYear);
       const appointmentId = `app_${crypto4.randomBytes(8).toString("hex")}`;
       const accessKey = crypto4.randomBytes(16).toString("hex");
       await execute(

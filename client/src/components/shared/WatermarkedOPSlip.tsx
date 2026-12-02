@@ -14,7 +14,7 @@ import {
   Navigation
 } from 'lucide-react';
 import { Appointment } from '../../types';
-import { CLINIC_DETAILS } from '../../constants/clinic';
+import { CLINIC_DETAILS, formatBookingDate } from '../../constants/clinic';
 import { getPDFDownloadUrl, downloadICSFile } from '../../services/api';
 
 interface WatermarkedOPSlipProps {
@@ -175,15 +175,15 @@ export const WatermarkedOPSlip: React.FC<WatermarkedOPSlipProps> = ({ appointmen
           </div>
 
           {/* Subheader Title */}
-          <div className="flex items-center justify-between p-3 rounded-2xl bg-teal-50 border border-teal-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-teal-50 border border-teal-200">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
               <span className="text-xs font-black text-teal-950 uppercase tracking-wider">
                 {isPending ? 'CUSTOM TIMING REQUEST ACKNOWLEDGEMENT' : 'OUTPATIENT (OP) APPOINTMENT CONFIRMATION SLIP'}
               </span>
             </div>
-            <span className="text-[11px] font-bold text-slate-600">
-              Generated: {new Date(appointment.created_at || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+            <span className="text-[11px] font-bold text-slate-700">
+              Booking Date: {formatBookingDate(appointment.created_at)}
             </span>
           </div>
 
@@ -203,9 +203,11 @@ export const WatermarkedOPSlip: React.FC<WatermarkedOPSlipProps> = ({ appointmen
                 Booking Status
               </span>
               <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-black uppercase tracking-wider mt-1 ${
-                isPending
-                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                  : 'bg-teal-100 text-teal-900 border border-teal-300'
+                appointment.status === 'cancelled' || appointment.status === 'rejected'
+                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                  : isPending
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : 'bg-teal-100 text-teal-900 border border-teal-300'
               }`}>
                 {isPending ? 'Pending Review' : appointment.status.replace('_', ' ')}
               </span>
@@ -285,6 +287,10 @@ export const WatermarkedOPSlip: React.FC<WatermarkedOPSlipProps> = ({ appointmen
                   <div className="flex justify-between">
                     <span className="text-slate-500">Scheduled Time Slot:</span>
                     <strong className="text-teal-700">{appointment.appointment_time} ({appointment.shift.toUpperCase()} Shift)</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Booking Date (Issued):</span>
+                    <span className="text-slate-900 font-semibold text-right">{formatBookingDate(appointment.created_at)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Clinic Location:</span>

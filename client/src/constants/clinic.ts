@@ -24,6 +24,7 @@ export const CLINIC_TIMINGS = {
 export interface DoctorProfile {
   id: string;
   name: string;
+  bookingName: string;
   qualification: string;
   experienceYears: number;
   experienceLabel: string;
@@ -37,6 +38,7 @@ export const DOCTORS: DoctorProfile[] = [
   {
     id: "dr-jaganmohanarao",
     name: "Dr. Jaganmohanarao Velaga",
+    bookingName: "Jaganmohanarao",
     qualification: "MDS (Orthodontics)",
     experienceYears: 14,
     experienceLabel: "14+ Years Clinical Experience",
@@ -55,6 +57,7 @@ export const DOCTORS: DoctorProfile[] = [
   {
     id: "dr-kilaru-gayathri",
     name: "Dr. Kilaru Gayathri",
+    bookingName: "Gayathri",
     qualification: "BDS (Dental Surgeon)",
     experienceYears: 9,
     experienceLabel: "9+ Years Clinical Experience",
@@ -190,3 +193,76 @@ export const TREATMENTS: TreatmentItem[] = [
     isCore: true,
   },
 ];
+
+/**
+ * Strip all non-numeric characters and clamp to 10-digit Indian mobile input
+ */
+export function sanitizeIndianMobileInput(raw: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) {
+    return digits.slice(2, 12);
+  }
+  return digits.slice(0, 10);
+}
+
+/**
+ * Parse various clinic date strings ("Thu, 03 Dec 2026", "2026-12-03", ISO) into YYYY-MM-DD
+ */
+export function toIsoDateKey(dateInput?: string | Date | null): string | null {
+  if (!dateInput) return null;
+  if (dateInput instanceof Date) {
+    if (isNaN(dateInput.getTime())) return null;
+    const y = dateInput.getFullYear();
+    const m = String(dateInput.getMonth() + 1).padStart(2, '0');
+    const d = String(dateInput.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  const trimmed = String(dateInput).trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  }
+
+  // Strip optional leading weekday like "Thu, "
+  const normalized = trimmed.replace(/^[A-Za-z]{3},\s*/, '');
+  const parsed = new Date(normalized);
+  if (isNaN(parsed.getTime())) return null;
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Parse DB timestamp safely (handles SQLite UTC "YYYY-MM-DD HH:MM:SS" and ISO strings)
+ */
+export function parseDbTimestamp(raw?: string | null): Date {
+  if (!raw) return new Date();
+  const str = String(raw).trim();
+  // SQLite CURRENT_TIMESTAMP produces "YYYY-MM-DD HH:MM:SS" in UTC without Z
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+    return new Date(str.replace(' ', 'T') + 'Z');
+  }
+  const parsed = new Date(str);
+  return isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+/**
+ * Format booking creation date/time cleanly in IST (India Standard Time)
+ */
+export function formatBookingDate(raw?: string | null, includeTime = true): string {
+  const dateObj = parseDbTimestamp(raw);
+  try {
+    const options: Intl.DateTimeFormatOptions = {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      ...(includeTime ? { hour: '2-digit', minute: '2-digit', hour12: true } : {}),
+    };
+    return dateObj.toLocaleString('en-IN', options);
+  } catch {
+    return dateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+}

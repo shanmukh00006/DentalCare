@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { MapPin, Phone, MessageCircle, Mail, Clock, Send, CheckCircle2, AlertCircle, Navigation } from 'lucide-react';
-import { CLINIC_DETAILS, CLINIC_TIMINGS } from '../constants/clinic';
+import { CLINIC_DETAILS, CLINIC_TIMINGS, sanitizeIndianMobileInput } from '../constants/clinic';
 import { submitContactForm } from '../services/api';
 
 export const ContactPage: React.FC = () => {
@@ -205,11 +205,13 @@ export const ContactPage: React.FC = () => {
                     </label>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[6-9][0-9]{9}"
                       required
                       maxLength={10}
                       placeholder="9876543210"
                       value={formData.mobile}
-                      onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
+                      onChange={(e) => setFormData({ ...formData, mobile: sanitizeIndianMobileInput(e.target.value) })}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-slate-50 focus:bg-white"
                     />
                   </div>

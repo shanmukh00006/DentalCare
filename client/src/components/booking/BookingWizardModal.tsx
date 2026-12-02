@@ -17,7 +17,7 @@ import {
   Check
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { DOCTORS, TREATMENTS } from '../../constants/clinic';
+import { DOCTORS, TREATMENTS, sanitizeIndianMobileInput } from '../../constants/clinic';
 import { Appointment, AvailableSlot, BookingFormData } from '../../types';
 import { bookAppointment, fetchAvailableSlots } from '../../services/api';
 import { WatermarkedOPSlip } from '../shared/WatermarkedOPSlip';
@@ -137,6 +137,51 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
         .finally(() => setLoadingSlots(false));
     }
   }, [step, formData.doctor_id, formData.appointment_date, formData.shift, formData.is_custom_timing, selectedDateObj.dayOfWeek]);
+
+  // Sync initial selection and reset wizard state whenever modal opens
+  useEffect(() => {
+    if (isOpen) {
+      setStep(1);
+      setSubmitError(null);
+      setConfirmedAppointment(null);
+      setFormData({
+        patient_name: '',
+        mobile: '',
+        age: '',
+        gender: 'Male',
+        email: '',
+        doctor_id: initialDoctorId || 'any-available',
+        treatment_id: initialTreatmentId || 'consultation',
+        appointment_date: initialDate || getNextDateString(0),
+        appointment_time: '10:00 AM',
+        shift: 'morning',
+        is_custom_timing: false,
+        custom_time_input: '11:15 AM',
+        is_urgent: false,
+        chief_complaint: '',
+        consent_privacy: true,
+      });
+    }
+  }, [isOpen, initialDoctorId, initialTreatmentId, initialDate]);
+
+  const handleBookAnother = () => {
+    setStep(1);
+    setSubmitError(null);
+    setConfirmedAppointment(null);
+    setFormData((prev) => ({
+      ...prev,
+      patient_name: '',
+      mobile: '',
+      age: '',
+      gender: 'Male',
+      email: '',
+      doctor_id: initialDoctorId || 'any-available',
+      treatment_id: initialTreatmentId || 'consultation',
+      appointment_date: initialDate || getNextDateString(0),
+      chief_complaint: '',
+      consent_privacy: true,
+    }));
+  };
 
   if (!isOpen && !isStandalonePage) return null;
 
@@ -434,7 +479,7 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
               </label>
 
               <div className="grid grid-cols-3 sm:grid-cols-7 gap-2">
-                {dateOptions.slice(0, 7).map((d) => {
+                {dateOptions.map((d) => {
                   const isSelected = formData.appointment_date === d.fullDate;
                   return (
                     <button
@@ -624,12 +669,15 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
                   </div>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[6-9][0-9]{9}"
+                    autoComplete="tel-national"
                     required
                     maxLength={10}
                     placeholder="9876543210"
                     value={formData.mobile}
-                    onChange={(e) => setFormData({ ...formData, mobile: e.target.value })}
-                    className="w-full pl-11 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-slate-50 focus:bg-white"
+                    onChange={(e) => setFormData({ ...formData, mobile: sanitizeIndianMobileInput(e.target.value) })}
+                    className="w-full pl-11 pr-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 bg-slate-50 focus:bg-white tracking-wide"
                   />
                 </div>
               </div>
@@ -767,10 +815,18 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
               onClose={onClose} 
             />
 
-            <div className="text-center pt-2">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
               <button
+                type="button"
+                onClick={handleBookAnother}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-teal-600 text-teal-700 hover:bg-teal-50 text-xs font-extrabold transition"
+              >
+                + Book Another Appointment
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
-                className="px-6 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
               >
                 Done & Return to Website
               </button>

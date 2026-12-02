@@ -5,7 +5,8 @@ import { runMigrations } from '../db/migrate.js';
 import { seedDatabase } from '../db/seed.js';
 import { generateAppointmentPDF } from '../services/pdf.service.js';
 import { generateICS } from '../services/calendar.service.js';
-import { execute, queryOne } from '../db/index.js';
+import { execute, queryOne, generateOPToken } from '../db/index.js';
+import { resolveOPTokenYear } from '../services/appointment.service.js';
 
 const TEST_ADMIN_PASSWORD = 'TestAdminPassword123!';
 
@@ -14,8 +15,9 @@ beforeAll(async () => {
   await runMigrations();
   await execute("DELETE FROM admin_users WHERE email = 'vijaydental2026@gmail.com'");
   await seedDatabase();
-  await execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15', '2026-12-20')");
-  await execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '%98888%'");
+  await execute("DELETE FROM appointments WHERE appointment_date IN ('2026-11-30', '2026-12-15', '2026-12-20', '2027-01-05')");
+  await execute("DELETE FROM op_token_counters WHERE year = 2027");
+  await execute("DELETE FROM patients WHERE mobile LIKE '%9848012345%' OR mobile LIKE '%9123456789%' OR mobile LIKE '%98888%' OR mobile LIKE '%97777%'");
 });
 
 describe("Vijay's Dental Care API Suite", () => {
@@ -415,5 +417,31 @@ describe("Vijay's Dental Care API Suite", () => {
       });
     expect(newPassLogin.status).toBe(200);
     expect(newPassLogin.body.user.must_change_password).toBe(false);
+  });
+
+  it('OP TOKEN YEAR ROLLOVER & BOOKING DATE: Uses future appointment year (e.g. 2027) cleanly', async () => {
+    expect(resolveOPTokenYear('2027-01-05')).toBe(2027);
+    const directToken = await generateOPToken(2027);
+    expect(directToken).toBe('VDC-2027-101');
+
+    const res2027 = await request(app)
+      .post('/api/appointments')
+      .send({
+        patient_name: 'New Year Patient',
+        mobile: '9777712345',
+        age: 30,
+        gender: 'Female',
+        email: 'newyear.2027@gmail.com',
+        doctor_id: 'dr-kilaru-gayathri',
+        treatment_id: 'consultation',
+        appointment_date: '2027-01-05',
+        appointment_time: '10:00 AM',
+        shift: 'morning',
+        consent_privacy: true,
+      });
+
+    expect(res2027.status).toBe(201);
+    expect(res2027.body.appointment.op_token).toBe('VDC-2027-102');
+    expect(res2027.body.appointment.created_at).toBeDefined();
   });
 });

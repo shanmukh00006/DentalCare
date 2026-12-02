@@ -89,7 +89,7 @@ export const DoctorsSection: React.FC<DoctorsSectionProps> = ({ onOpenBookingMod
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-xs shadow-md transition active:scale-95"
                   >
                     <Calendar className="w-3.5 h-3.5" />
-                    <span>Book with {doc.name.split(' ')[1]}</span>
+                    <span>Book with {doc.bookingName}</span>
                   </button>
                 ) : (
                   <Link

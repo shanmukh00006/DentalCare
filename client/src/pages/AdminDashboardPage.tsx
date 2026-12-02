@@ -22,7 +22,11 @@ import {
   Filter,
   Loader2,
   Ban,
-  KeyRound
+  KeyRound,
+  ChevronLeft,
+  History,
+  ListChecks,
+  CalendarDays
 } from 'lucide-react';
 import { Appointment, AdminStats, AdminUser } from '../types';
 import { 
@@ -38,7 +42,14 @@ import {
   downloadAdminCSV
 } from '../services/api';
 import { WatermarkedOPSlip } from '../components/shared/WatermarkedOPSlip';
-import { CLINIC_DETAILS, DOCTORS, TREATMENTS } from '../constants/clinic';
+import {
+  CLINIC_DETAILS,
+  DOCTORS,
+  TREATMENTS,
+  sanitizeIndianMobileInput,
+  toIsoDateKey,
+  formatBookingDate,
+} from '../constants/clinic';
 
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -47,8 +58,17 @@ export const AdminDashboardPage: React.FC = () => {
 
   // Dashboard Data State
   const [stats, setStats] = useState<AdminStats | null>(null);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [allAppointments, setAllAppointments] = useState<Appointment[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+
+  // View & Calendar State
+  const [activeTab, setActiveTab] = useState<'queue' | 'calendar'>('queue');
+  const todayIso = toIsoDateKey(new Date()) || '';
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string>(todayIso);
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
 
   // Filters State
   const [search, setSearch] = useState('');
@@ -60,7 +80,7 @@ export const AdminDashboardPage: React.FC = () => {
   // Modal States
   const [selectedSlipAppointment, setSelectedSlipAppointment] = useState<Appointment | null>(null);
   const [walkInModalOpen, setWalkInModalOpen] = useState(false);
-  const [approveModalOpen, setApproveModalOpen] = useState<Appointment | null>(null);
+  const [patientHistoryMobile, setPatientHistoryMobile] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
@@ -121,16 +141,10 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       const [statsRes, appsRes] = await Promise.all([
         fetchAdminKPIStats(),
-        fetchAdminAppointments({
-          search,
-          status: statusFilter,
-          doctor_id: doctorFilter,
-          date: dateFilter,
-          is_custom: customFilter,
-        }),
+        fetchAdminAppointments({}),
       ]);
       setStats(statsRes);
-      setAppointments(appsRes.appointments);
+      setAllAppointments(appsRes.appointments);
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
     } finally {
@@ -138,11 +152,98 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    if (!loadingAuth) {
-      loadDashboardData();
+  // Filtered appointments for Queue List view (supports both ISO and locale date strings)
+  const appointments = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allAppointments.filter((app) => {
+      if (q) {
+        const matchText =
+          app.patient_name.toLowerCase().includes(q) ||
+          app.mobile.toLowerCase().includes(q) ||
+          app.op_token.toLowerCase().includes(q);
+        if (!matchText) return false;
+      }
+      if (statusFilter && app.status !== statusFilter) return false;
+      if (doctorFilter && app.doctor_id !== doctorFilter) return false;
+      if (customFilter && !app.is_custom_timing && !app.is_urgent) return false;
+      if (dateFilter && toIsoDateKey(app.appointment_date) !== dateFilter) return false;
+      return true;
+    });
+  }, [allAppointments, search, statusFilter, doctorFilter, customFilter, dateFilter]);
+
+  // Group all appointments by canonical YYYY-MM-DD date key for calendar counting & past lookup
+  const appointmentsByDate = React.useMemo(() => {
+    const map: Record<string, Appointment[]> = {};
+    for (const app of allAppointments) {
+      const key = toIsoDateKey(app.appointment_date);
+      if (!key) continue;
+      if (!map[key]) map[key] = [];
+      map[key].push(app);
     }
-  }, [search, statusFilter, doctorFilter, dateFilter, customFilter]);
+    return map;
+  }, [allAppointments]);
+
+  // Group appointments by normalized 10-digit patient mobile for Second-Sitting / Past Visit tracking
+  const patientVisitsByMobile = React.useMemo(() => {
+    const map: Record<string, Appointment[]> = {};
+    for (const app of allAppointments) {
+      const mobileKey = sanitizeIndianMobileInput(app.mobile) || app.mobile;
+      if (!map[mobileKey]) map[mobileKey] = [];
+      map[mobileKey].push(app);
+    }
+    // Sort chronological oldest -> newest so sitting #1, #2, #3 order is exact
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => {
+        const da = toIsoDateKey(a.appointment_date) || a.created_at;
+        const db = toIsoDateKey(b.appointment_date) || b.created_at;
+        return da.localeCompare(db);
+      });
+    }
+    return map;
+  }, [allAppointments]);
+
+  const getPatientVisitMeta = (app: Appointment) => {
+    const mobileKey = sanitizeIndianMobileInput(app.mobile) || app.mobile;
+    const visits = patientVisitsByMobile[mobileKey] || [app];
+    const index = visits.findIndex((v) => v.id === app.id);
+    return {
+      mobileKey,
+      visits,
+      totalCount: visits.length,
+      sittingNumber: index >= 0 ? index + 1 : 1,
+    };
+  };
+
+  const formatDisplayDateFromIso = (isoKey: string): string => {
+    const [y, m, d] = isoKey.split('-').map(Number);
+    if (!y || !m || !d) return isoKey;
+    const dateObj = new Date(y, m - 1, d);
+    return dateObj.toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  };
+
+  const openWalkInForDate = (isoDateKey?: string, prefillPatient?: Appointment) => {
+    const formattedDate = isoDateKey
+      ? formatDisplayDateFromIso(isoDateKey)
+      : new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    setWalkInData((prev) => ({
+      ...prev,
+      patient_name: prefillPatient?.patient_name || '',
+      mobile: prefillPatient ? sanitizeIndianMobileInput(prefillPatient.mobile) : '',
+      age: prefillPatient ? String(prefillPatient.age) : '',
+      gender: prefillPatient?.gender || 'Male',
+      email: prefillPatient?.email || '',
+      doctor_id: prefillPatient?.doctor_id || 'dr-jaganmohanarao',
+      treatment_id: prefillPatient?.treatment_id || 'consultation',
+      appointment_date: formattedDate,
+      chief_complaint: prefillPatient ? 'Follow-up / Next Sitting' : '',
+    }));
+    setWalkInModalOpen(true);
+  };
 
   const handleLogout = async () => {
     await logoutAdmin().catch(() => {});
@@ -271,7 +372,6 @@ export const AdminDashboardPage: React.FC = () => {
         operatory_chair: 'Dental Chair 1',
       });
       if (res.success) {
-        setApproveModalOpen(null);
         await loadDashboardData();
         showToast('success', `Custom request #${app.op_token} approved.`);
       }
@@ -462,73 +562,45 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Action Strip: Search, Filters, Walk-In Button & CSV Export */}
-          <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-              {/* Search Bar */}
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Search by patient name, phone, or OP token..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
-                />
-              </div>
-
-              {/* Status Filter */}
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
-              >
-                <option value="">All Statuses</option>
-                <option value="booked">Booked</option>
-                <option value="waiting_lounge">Waiting Lounge</option>
-                <option value="in_chair">In Dental Chair</option>
-                <option value="completed">Completed</option>
-                <option value="pending_approval">Pending Approval</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-
-              {/* Doctor Filter */}
-              <select
-                value={doctorFilter}
-                onChange={(e) => setDoctorFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
-              >
-                <option value="">All Doctors</option>
-                {DOCTORS.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-
-              {/* Custom Filter Toggle */}
+          {/* View Mode Switcher & Primary Actions Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-xs">
               <button
                 type="button"
-                onClick={() => setCustomFilter(!customFilter)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
-                  customFilter
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                onClick={() => setActiveTab('queue')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  activeTab === 'queue'
+                    ? 'bg-[#0F2942] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#0F2942]'
                 }`}
               >
-                Pending Requests Only
+                <ListChecks className="w-4 h-4" />
+                <span>Queue List ({appointments.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('calendar')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  activeTab === 'calendar'
+                    ? 'bg-[#0F2942] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-[#0F2942]'
+                }`}
+              >
+                <CalendarDays className="w-4 h-4" />
+                <span>Booking Calendar & Past Visits</span>
               </button>
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Walk-In Admission */}
               <button
-                onClick={() => setWalkInModalOpen(true)}
+                type="button"
+                onClick={() => openWalkInForDate()}
                 className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-xs shadow-xs transition flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                <span>Admit Walk-In OP</span>
+                <span>Admit Walk-In / Follow-Up</span>
               </button>
 
-              {/* Export CSV */}
               <button
                 type="button"
                 onClick={handleExportCSV}
@@ -541,190 +613,656 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Appointments Queue Table */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden text-left">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead className="bg-[#0F2942] text-white uppercase text-[10px] font-black tracking-wider">
-                  <tr>
-                    <th className="py-3.5 px-4">OP Token</th>
-                    <th className="py-3.5 px-4">Patient Name & Phone</th>
-                    <th className="py-3.5 px-4">Doctor</th>
-                    <th className="py-3.5 px-4">Treatment</th>
-                    <th className="py-3.5 px-4">Scheduled Slot</th>
-                    <th className="py-3.5 px-4">Status & Chair</th>
-                    <th className="py-3.5 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-800">
-                  {appointments.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
-                        No appointments found matching your filters.
-                      </td>
-                    </tr>
-                  ) : (
-                    appointments.map((app) => {
-                      const isPending = app.status === 'pending_approval';
-                      const isCancellable = ['booked', 'checked_in', 'waiting_lounge', 'in_chair'].includes(app.status);
-                      const isRowUpdating = updatingId === app.id;
-                      return (
-                        <tr key={app.id} className="hover:bg-slate-50/80 transition">
-                          {/* Token */}
-                          <td className="py-3.5 px-4 font-black text-[#0F2942]">
-                            #{app.op_token}
-                            {app.booking_source === 'walk_in' && (
-                              <span className="block text-[9px] text-amber-700 font-extrabold uppercase mt-0.5">
-                                Walk-In
-                              </span>
-                            )}
-                          </td>
+          {activeTab === 'queue' ? (
+            <>
+              {/* Queue Filters Strip */}
+              <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2.5">
+                {/* Search Bar */}
+                <div className="relative flex-1 min-w-[210px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search by patient name, phone, or OP token..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                  />
+                </div>
 
-                          {/* Patient */}
-                          <td className="py-3.5 px-4">
-                            <div className="font-extrabold text-slate-900">{app.patient_name}</div>
-                            <div className="text-[11px] text-slate-500 font-medium">
-                              {app.mobile} • {app.age}y / {app.gender}
-                            </div>
-                            {app.chief_complaint && (
-                              <div className="text-[10px] text-slate-400 italic truncate max-w-[200px]">
-                                "{app.chief_complaint}"
-                              </div>
-                            )}
-                          </td>
+                {/* Status Filter */}
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="">All Statuses</option>
+                  <option value="booked">Booked</option>
+                  <option value="checked_in">Checked In</option>
+                  <option value="waiting_lounge">Waiting Lounge</option>
+                  <option value="in_chair">In Dental Chair</option>
+                  <option value="completed">Completed</option>
+                  <option value="pending_approval">Pending Approval</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
 
-                          {/* Doctor */}
-                          <td className="py-3.5 px-4 font-bold text-slate-700">
-                            {app.doctor_name}
-                          </td>
+                {/* Doctor Filter */}
+                <select
+                  value={doctorFilter}
+                  onChange={(e) => setDoctorFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="">All Doctors</option>
+                  {DOCTORS.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
 
-                          {/* Treatment */}
-                          <td className="py-3.5 px-4">
-                            <span className="font-bold text-teal-800">{app.treatment_name}</span>
-                          </td>
+                {/* Date Filter */}
+                <div className="flex items-center gap-1">
+                  <input
+                    type="date"
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    aria-label="Filter by appointment date"
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 bg-white"
+                  />
+                  {dateFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setDateFilter('')}
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold"
+                      title="Clear Date Filter"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-                          {/* Slot */}
-                          <td className="py-3.5 px-4">
-                            <div className="font-extrabold text-slate-900">{app.appointment_date}</div>
-                            <div className="text-[11px] text-teal-700 font-bold">{app.appointment_time} ({app.shift})</div>
-                          </td>
+                {/* Custom Filter Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setCustomFilter(!customFilter)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition ${
+                    customFilter
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  Pending Requests Only
+                </button>
+              </div>
 
-                          {/* Status & Chair */}
-                          <td className="py-3.5 px-4">
-                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                              app.status === 'completed'
-                                ? 'bg-emerald-100 text-emerald-900'
-                                : app.status === 'in_chair'
-                                  ? 'bg-indigo-100 text-indigo-900 animate-pulse'
-                                  : app.status === 'waiting_lounge'
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : app.status === 'cancelled' || app.status === 'rejected'
-                                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                                      : app.status === 'no_show'
-                                        ? 'bg-slate-200 text-slate-700'
-                                        : app.status === 'pending_approval'
-                                          ? 'bg-rose-100 text-rose-900'
-                                          : 'bg-teal-100 text-teal-900'
-                            }`}>
-                              {app.status.replace('_', ' ')}
-                            </span>
-                            <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
-                              {app.operatory_chair || 'Dental Chair 1'}
-                            </div>
-                          </td>
-
-                          {/* 1-Click Status Actions */}
-                          <td className="py-3.5 px-4 text-right space-x-1">
-                            {/* If pending approval */}
-                            {isPending ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  onClick={() => handleApproveCustom(app)}
-                                  disabled={isRowUpdating}
-                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[11px]"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={() => handleRejectCustom(app.id)}
-                                  disabled={isRowUpdating}
-                                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-[11px]"
-                                >
-                                  Decline
-                                </button>
-                              </div>
-                            ) : (
-                              /* 1-Click Status Progression Pipeline + Cancel Action */
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                {(app.status === 'booked' || app.status === 'checked_in') && (
-                                  <button
-                                    onClick={() => handleStatusChange(app.id, 'waiting_lounge')}
-                                    disabled={isRowUpdating}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-[10px] transition"
-                                  >
-                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
-                                    <span>Check In</span>
-                                  </button>
-                                )}
-
-                                {app.status === 'waiting_lounge' && (
-                                  <button
-                                    onClick={() => handleStatusChange(app.id, 'in_chair', 'Dental Chair 1')}
-                                    disabled={isRowUpdating}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
-                                  >
-                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
-                                    <span>To Chair</span>
-                                  </button>
-                                )}
-
-                                {app.status === 'in_chair' && (
-                                  <button
-                                    onClick={() => handleStatusChange(app.id, 'completed')}
-                                    disabled={isRowUpdating}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
-                                  >
-                                    {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
-                                    <span>Complete</span>
-                                  </button>
-                                )}
-
-                                {isCancellable && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCancelReason('');
-                                      setCancelTarget(app);
-                                    }}
-                                    disabled={isRowUpdating}
-                                    title="Cancel Appointment & Free Slot"
-                                    aria-label={`Cancel appointment ${app.op_token}`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 disabled:opacity-50 font-bold text-[10px] transition"
-                                  >
-                                    <Ban className="w-3 h-3" />
-                                    <span>Cancel</span>
-                                  </button>
-                                )}
-
-                                <button
-                                  onClick={() => setSelectedSlipAppointment(app)}
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                                  title="Print OP Slip"
-                                  aria-label={`Print OP slip ${app.op_token}`}
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            )}
+              {/* Appointments Queue Table */}
+              <div className="bg-white rounded-3xl border border-slate-200 shadow-xl overflow-hidden text-left">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead className="bg-[#0F2942] text-white uppercase text-[10px] font-black tracking-wider">
+                      <tr>
+                        <th className="py-3.5 px-4">OP Token</th>
+                        <th className="py-3.5 px-4">Patient Name & Phone</th>
+                        <th className="py-3.5 px-4">Doctor</th>
+                        <th className="py-3.5 px-4">Treatment</th>
+                        <th className="py-3.5 px-4">Scheduled Slot</th>
+                        <th className="py-3.5 px-4">Status & Chair</th>
+                        <th className="py-3.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-800">
+                      {appointments.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-12 text-center text-slate-400 text-xs">
+                            No appointments found matching your filters.
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                      ) : (
+                        appointments.map((app) => {
+                          const isPending = app.status === 'pending_approval';
+                          const isCancellable = ['booked', 'checked_in', 'waiting_lounge', 'in_chair'].includes(app.status);
+                          const isRowUpdating = updatingId === app.id;
+                          const visitMeta = getPatientVisitMeta(app);
+                          return (
+                            <tr key={app.id} className="hover:bg-slate-50/80 transition">
+                              {/* Token */}
+                              <td className="py-3.5 px-4 font-black text-[#0F2942]">
+                                #{app.op_token}
+                                {app.booking_source === 'walk_in' && (
+                                  <span className="block text-[9px] text-amber-700 font-extrabold uppercase mt-0.5">
+                                    Walk-In
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* Patient */}
+                              <td className="py-3.5 px-4">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-extrabold text-slate-900">{app.patient_name}</span>
+                                  {visitMeta.totalCount > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPatientHistoryMobile(visitMeta.mobileKey)}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[9px] font-black transition"
+                                      title="View all past & upcoming sittings for this patient"
+                                    >
+                                      <History className="w-2.5 h-2.5" />
+                                      <span>Sitting #{visitMeta.sittingNumber} ({visitMeta.totalCount} visits)</span>
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-slate-500 font-medium flex items-center gap-2 mt-0.5">
+                                  <span>{app.mobile} • {app.age}y / {app.gender}</span>
+                                  {visitMeta.totalCount === 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPatientHistoryMobile(visitMeta.mobileKey)}
+                                      className="text-[10px] font-bold text-teal-700 hover:underline"
+                                    >
+                                      History
+                                    </button>
+                                  )}
+                                </div>
+                                {app.chief_complaint && (
+                                  <div className="text-[10px] text-slate-400 italic truncate max-w-[200px]">
+                                    "{app.chief_complaint}"
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* Doctor */}
+                              <td className="py-3.5 px-4 font-bold text-slate-700">
+                                {app.doctor_name}
+                              </td>
+
+                              {/* Treatment */}
+                              <td className="py-3.5 px-4">
+                                <span className="font-bold text-teal-800">{app.treatment_name}</span>
+                              </td>
+
+                              {/* Slot */}
+                              <td className="py-3.5 px-4">
+                                <div className="font-extrabold text-slate-900">{app.appointment_date}</div>
+                                <div className="text-[11px] text-teal-700 font-bold">{app.appointment_time} ({app.shift})</div>
+                              </td>
+
+                              {/* Status & Chair */}
+                              <td className="py-3.5 px-4">
+                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                  app.status === 'completed'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : app.status === 'in_chair'
+                                      ? 'bg-indigo-100 text-indigo-900 animate-pulse'
+                                      : app.status === 'waiting_lounge'
+                                        ? 'bg-amber-100 text-amber-900'
+                                        : app.status === 'cancelled' || app.status === 'rejected'
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                          : app.status === 'no_show'
+                                            ? 'bg-slate-200 text-slate-700'
+                                            : app.status === 'pending_approval'
+                                              ? 'bg-rose-100 text-rose-900'
+                                              : 'bg-teal-100 text-teal-900'
+                                }`}>
+                                  {app.status.replace('_', ' ')}
+                                </span>
+                                <div className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                                  {app.operatory_chair || 'Dental Chair 1'}
+                                </div>
+                              </td>
+
+                              {/* 1-Click Status Actions */}
+                              <td className="py-3.5 px-4 text-right space-x-1">
+                                {/* If pending approval */}
+                                {isPending ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      onClick={() => handleApproveCustom(app)}
+                                      disabled={isRowUpdating}
+                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-[11px]"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => handleRejectCustom(app.id)}
+                                      disabled={isRowUpdating}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold text-[11px]"
+                                    >
+                                      Decline
+                                    </button>
+                                  </div>
+                                ) : (
+                                  /* 1-Click Status Progression Pipeline + Cancel Action */
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    {(app.status === 'booked' || app.status === 'checked_in') && (
+                                      <button
+                                        onClick={() => handleStatusChange(app.id, 'waiting_lounge')}
+                                        disabled={isRowUpdating}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-[10px] transition"
+                                      >
+                                        {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                        <span>Check In</span>
+                                      </button>
+                                    )}
+
+                                    {app.status === 'waiting_lounge' && (
+                                      <button
+                                        onClick={() => handleStatusChange(app.id, 'in_chair', 'Dental Chair 1')}
+                                        disabled={isRowUpdating}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
+                                      >
+                                        {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                        <span>To Chair</span>
+                                      </button>
+                                    )}
+
+                                    {app.status === 'in_chair' && (
+                                      <button
+                                        onClick={() => handleStatusChange(app.id, 'completed')}
+                                        disabled={isRowUpdating}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[10px] transition"
+                                      >
+                                        {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                        <span>Complete</span>
+                                      </button>
+                                    )}
+
+                                    {isCancellable && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCancelReason('');
+                                          setCancelTarget(app);
+                                        }}
+                                        disabled={isRowUpdating}
+                                        title="Cancel Appointment & Free Slot"
+                                        aria-label={`Cancel appointment ${app.op_token}`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 disabled:opacity-50 font-bold text-[10px] transition"
+                                      >
+                                        <Ban className="w-3 h-3" />
+                                        <span>Cancel</span>
+                                      </button>
+                                    )}
+
+                                    <button
+                                      onClick={() => setSelectedSlipAppointment(app)}
+                                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                                      title="Print OP Slip"
+                                      aria-label={`Print OP slip ${app.op_token}`}
+                                    >
+                                      <Printer className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : (
+            /* Interactive Monthly Booking Calendar & Past/Second-Sitting Tracker */
+            (() => {
+              const { year, month } = calendarMonth;
+              const firstDayOfMonth = new Date(year, month, 1).getDay();
+              const daysInMonth = new Date(year, month + 1, 0).getDate();
+              const monthLabel = new Date(year, month, 1).toLocaleDateString('en-IN', {
+                month: 'long',
+                year: 'numeric',
+              });
+              const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}-`;
+
+              let monthActiveBookings = 0;
+              Object.entries(appointmentsByDate).forEach(([k, list]) => {
+                if (k.startsWith(monthPrefix)) {
+                  monthActiveBookings += list.filter((a) => !['cancelled', 'rejected'].includes(a.status)).length;
+                }
+              });
+
+              const selectedDayList = appointmentsByDate[selectedCalendarDate] || [];
+              const selectedDayActiveCount = selectedDayList.filter(
+                (a) => !['cancelled', 'rejected'].includes(a.status)
+              ).length;
+              const selectedDayCompletedCount = selectedDayList.filter((a) => a.status === 'completed').length;
+
+              const changeMonth = (delta: number) => {
+                const d = new Date(year, month + delta, 1);
+                setCalendarMonth({ year: d.getFullYear(), month: d.getMonth() });
+              };
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start text-left">
+                  {/* Left: Interactive Calendar with Per-Date Booking Counts */}
+                  <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 shadow-lg p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-black text-base text-[#0F2942]">{monthLabel}</h3>
+                        <p className="text-[11px] text-slate-500 font-semibold">
+                          {monthActiveBookings} patient appointment{monthActiveBookings === 1 ? '' : 's'} booked this month
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => changeMonth(-1)}
+                          className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700"
+                          title="Previous Month"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const now = new Date();
+                            setCalendarMonth({ year: now.getFullYear(), month: now.getMonth() });
+                            setSelectedCalendarDate(todayIso);
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[11px] font-extrabold"
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => changeMonth(1)}
+                          className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700"
+                          title="Next Month"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Weekday Labels */}
+                    <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-black uppercase text-slate-400 pt-1">
+                      {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                        <div key={d} className="py-1">{d}</div>
+                      ))}
+                    </div>
+
+                    {/* Calendar Cells */}
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {Array.from({ length: firstDayOfMonth }).map((_, idx) => (
+                        <div key={`empty-${idx}`} className="h-14 rounded-xl bg-slate-50/40" />
+                      ))}
+                      {Array.from({ length: daysInMonth }).map((_, idx) => {
+                        const dayNum = idx + 1;
+                        const isoKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                        const dayApps = appointmentsByDate[isoKey] || [];
+                        const activeCount = dayApps.filter((a) => !['cancelled', 'rejected'].includes(a.status)).length;
+                        const cancelledCount = dayApps.filter((a) => ['cancelled', 'rejected'].includes(a.status)).length;
+                        const isSelected = selectedCalendarDate === isoKey;
+                        const isToday = isoKey === todayIso;
+                        const isPast = isoKey < todayIso;
+
+                        return (
+                          <button
+                            key={isoKey}
+                            type="button"
+                            onClick={() => setSelectedCalendarDate(isoKey)}
+                            className={`h-14 p-1.5 rounded-xl border text-left flex flex-col justify-between transition ${
+                              isSelected
+                                ? 'bg-[#0F2942] text-white border-[#0F2942] shadow-md ring-2 ring-teal-500/30'
+                                : isToday
+                                  ? 'bg-teal-50/70 border-teal-400 text-[#0F2942]'
+                                  : activeCount > 0
+                                    ? 'bg-white border-slate-200 hover:border-teal-400 text-slate-800'
+                                    : 'bg-slate-50/60 border-slate-100 hover:border-slate-300 text-slate-500'
+                            }`}
+                          >
+                            <span className={`text-[11px] font-black leading-none ${isSelected ? 'text-white' : ''}`}>
+                              {dayNum}
+                            </span>
+
+                            <div className="flex items-center justify-between gap-0.5">
+                              {activeCount > 0 ? (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[9px] font-black leading-none ${
+                                    isSelected
+                                      ? 'bg-teal-400 text-[#0F2942]'
+                                      : isPast
+                                        ? 'bg-slate-200 text-slate-700'
+                                        : 'bg-teal-100 text-teal-800'
+                                  }`}
+                                >
+                                  {activeCount}
+                                </span>
+                              ) : (
+                                <span></span>
+                              )}
+                              {cancelledCount > 0 && (
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0"
+                                  title={`${cancelledCount} cancelled`}
+                                />
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded bg-teal-100 border border-teal-300"></span>
+                          Upcoming / Active Count
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded bg-slate-200"></span>
+                          Past Date Count
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-rose-400"></span>
+                        Has Cancelled
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right: Selected Date Appointments Roster & Second-Sitting Verification */}
+                  <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 shadow-lg p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-black text-base text-[#0F2942]">
+                            {formatDisplayDateFromIso(selectedCalendarDate)}
+                          </h3>
+                          {selectedCalendarDate === todayIso && (
+                            <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 text-[10px] font-black uppercase">
+                              Today
+                            </span>
+                          )}
+                          {selectedCalendarDate < todayIso && (
+                            <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-black uppercase">
+                              Past Record
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-600 font-semibold mt-0.5">
+                          <strong className="text-[#0F2942]">{selectedDayActiveCount}</strong> active/booked appointment{selectedDayActiveCount === 1 ? '' : 's'}
+                          {selectedDayCompletedCount > 0 ? ` • ${selectedDayCompletedCount} completed` : ''}
+                          {selectedDayList.length > selectedDayActiveCount
+                            ? ` • ${selectedDayList.length - selectedDayActiveCount} cancelled/declined`
+                            : ''}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openWalkInForDate(selectedCalendarDate)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black shadow-xs transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add / Walk-In on Date</span>
+                      </button>
+                    </div>
+
+                    {selectedDayList.length === 0 ? (
+                      <div className="py-12 text-center space-y-2 text-slate-400">
+                        <Calendar className="w-8 h-8 mx-auto text-slate-300" />
+                        <p className="text-xs font-bold text-slate-500">No appointments booked on this date.</p>
+                        <p className="text-[11px] text-slate-400">
+                          Click any highlighted date on the left calendar to inspect past bookings or count daily patients.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {selectedDayList.map((app) => {
+                          const isPending = app.status === 'pending_approval';
+                          const isCancellable = ['booked', 'checked_in', 'waiting_lounge', 'in_chair'].includes(app.status);
+                          const isRowUpdating = updatingId === app.id;
+                          const visitMeta = getPatientVisitMeta(app);
+
+                          return (
+                            <div
+                              key={app.id}
+                              className="p-4 rounded-2xl border border-slate-200 hover:border-teal-300 bg-slate-50/50 transition space-y-3"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-black text-xs text-[#0F2942] bg-white px-2 py-0.5 rounded-lg border border-slate-200">
+                                      #{app.op_token}
+                                    </span>
+                                    <span className="font-extrabold text-sm text-slate-900">{app.patient_name}</span>
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                      app.status === 'completed'
+                                        ? 'bg-emerald-100 text-emerald-900'
+                                        : app.status === 'in_chair'
+                                          ? 'bg-indigo-100 text-indigo-900'
+                                          : app.status === 'waiting_lounge'
+                                            ? 'bg-amber-100 text-amber-900'
+                                            : app.status === 'cancelled' || app.status === 'rejected'
+                                              ? 'bg-rose-100 text-rose-800'
+                                              : 'bg-teal-100 text-teal-900'
+                                    }`}>
+                                      {app.status.replace('_', ' ')}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-slate-600 font-medium">
+                                    {app.mobile} • {app.age}y/{app.gender} • <strong className="text-teal-800">{app.treatment_name}</strong>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {app.doctor_name} • <strong className="text-slate-700">{app.appointment_time}</strong> ({app.shift})
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setPatientHistoryMobile(visitMeta.mobileKey)}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[10px] font-black border transition ${
+                                    visitMeta.totalCount > 1
+                                      ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+                                      : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-200'
+                                  }`}
+                                >
+                                  <History className="w-3 h-3" />
+                                  <span>
+                                    {visitMeta.totalCount > 1
+                                      ? `Sitting #${visitMeta.sittingNumber} (${visitMeta.totalCount} Visits)`
+                                      : 'Check Visit History'}
+                                  </span>
+                                </button>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                                <span className="text-[10px] text-slate-400">
+                                  Booked: {formatBookingDate(app.created_at)}
+                                </span>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {isPending ? (
+                                    <>
+                                      <button
+                                        onClick={() => handleApproveCustom(app)}
+                                        disabled={isRowUpdating}
+                                        className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[10px]"
+                                      >
+                                        Approve
+                                      </button>
+                                      <button
+                                        onClick={() => handleRejectCustom(app.id)}
+                                        disabled={isRowUpdating}
+                                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px]"
+                                      >
+                                        Decline
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {(app.status === 'booked' || app.status === 'checked_in') && (
+                                        <button
+                                          onClick={() => handleStatusChange(app.id, 'waiting_lounge')}
+                                          disabled={isRowUpdating}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10px]"
+                                        >
+                                          {isRowUpdating && <Loader2 className="w-3 h-3 animate-spin" />}
+                                          <span>Check In</span>
+                                        </button>
+                                      )}
+                                      {app.status === 'waiting_lounge' && (
+                                        <button
+                                          onClick={() => handleStatusChange(app.id, 'in_chair', 'Dental Chair 1')}
+                                          disabled={isRowUpdating}
+                                          className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px]"
+                                        >
+                                          To Chair
+                                        </button>
+                                      )}
+                                      {app.status === 'in_chair' && (
+                                        <button
+                                          onClick={() => handleStatusChange(app.id, 'completed')}
+                                          disabled={isRowUpdating}
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]"
+                                        >
+                                          Complete
+                                        </button>
+                                      )}
+                                      {isCancellable && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setCancelReason('');
+                                            setCancelTarget(app);
+                                          }}
+                                          disabled={isRowUpdating}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-[10px] transition"
+                                        >
+                                          <Ban className="w-3 h-3" />
+                                          <span>Cancel</span>
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openWalkInForDate(todayIso, app)}
+                                    className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-[10px]"
+                                    title="Confirm / Admit Next Sitting for this patient"
+                                  >
+                                    + Next Sitting
+                                  </button>
+
+                                  <button
+                                    onClick={() => setSelectedSlipAppointment(app)}
+                                    className="p-1.5 rounded-lg bg-white hover:bg-slate-200 text-slate-700 border border-slate-200"
+                                    title="Print OP Slip"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()
+          )}
 
         </div>
 
@@ -781,10 +1319,13 @@ export const AdminDashboardPage: React.FC = () => {
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">10-Digit Mobile *</label>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[6-9][0-9]{9}"
                       required
                       maxLength={10}
+                      placeholder="9876543210"
                       value={walkInData.mobile}
-                      onChange={(e) => setWalkInData({ ...walkInData, mobile: e.target.value })}
+                      onChange={(e) => setWalkInData({ ...walkInData, mobile: sanitizeIndianMobileInput(e.target.value) })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
                     />
                   </div>
@@ -831,6 +1372,30 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Appointment Date *</label>
+                    <input
+                      type="text"
+                      required
+                      value={walkInData.appointment_date}
+                      onChange={(e) => setWalkInData({ ...walkInData, appointment_date: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Time Slot *</label>
+                    <input
+                      type="text"
+                      required
+                      value={walkInData.appointment_time}
+                      onChange={(e) => setWalkInData({ ...walkInData, appointment_time: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
+                      placeholder="10:00 AM"
+                    />
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Chief Complaint</label>
                   <input
@@ -859,6 +1424,119 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
               </form>
             </div>
+          </div>
+        )}
+
+        {/* Modal: Patient Past Visits & Second-Sitting Verification */}
+        {patientHistoryMobile && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+            {(() => {
+              const historyList = (patientVisitsByMobile[patientHistoryMobile] || []).slice().reverse();
+              const latestRecord = historyList[0];
+              const completedCount = historyList.filter((v) => v.status === 'completed').length;
+              return (
+                <div className="bg-white rounded-3xl max-w-2xl w-full p-6 space-y-4 text-left shadow-2xl border border-slate-200">
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                    <div>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[10px] font-black uppercase border border-indigo-200">
+                        <History className="w-3 h-3" />
+                        <span>Patient Visit & Second-Sitting Record</span>
+                      </span>
+                      <h3 className="font-black text-lg text-[#0F2942] mt-1">
+                        {latestRecord?.patient_name || 'Patient History'}
+                      </h3>
+                      <p className="text-xs text-slate-500 font-semibold">
+                        Mobile: {latestRecord?.mobile || patientHistoryMobile} • Total Bookings: <strong>{historyList.length}</strong> • Completed Sittings: <strong>{completedCount}</strong>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPatientHistoryMobile(null)}
+                      className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="max-h-[360px] overflow-y-auto space-y-2.5 pr-1">
+                    {historyList.map((visit, idx) => (
+                      <div
+                        key={visit.id}
+                        className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[10px] font-black px-2 py-0.5 rounded bg-[#0F2942] text-white">
+                              Sitting #{historyList.length - idx}
+                            </span>
+                            <span className="font-black text-xs text-[#0F2942]">#{visit.op_token}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              visit.status === 'completed'
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : visit.status === 'cancelled' || visit.status === 'rejected'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-teal-100 text-teal-900'
+                            }`}>
+                              {visit.status.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-slate-800">
+                            {visit.treatment_name} • {visit.doctor_name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Slot: <strong>{visit.appointment_date}</strong> @ {visit.appointment_time} ({visit.shift})
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {(visit.status === 'booked' || visit.status === 'checked_in') && (
+                            <button
+                              type="button"
+                              onClick={() => handleStatusChange(visit.id, 'waiting_lounge')}
+                              disabled={updatingId === visit.id}
+                              className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black"
+                            >
+                              Check In
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSlipAppointment(visit)}
+                            className="p-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+                            title="View OP Slip"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (latestRecord) {
+                          setPatientHistoryMobile(null);
+                          openWalkInForDate(todayIso, latestRecord);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Check-In / Confirm New Sitting Today</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPatientHistoryMobile(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
 

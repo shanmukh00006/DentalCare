@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { CLINIC_DETAILS, CLINIC_TIMINGS, DOCTORS, TREATMENTS } from '../constants/clinic';
+import {
+  CLINIC_DETAILS,
+  CLINIC_TIMINGS,
+  DOCTORS,
+  TREATMENTS,
+  sanitizeIndianMobileInput,
+  toIsoDateKey,
+  formatBookingDate,
+} from '../constants/clinic';
 import { generateClientICS } from '../services/api';
 
 describe("Vijay's Dental Care Client Test Suite", () => {
@@ -77,5 +85,26 @@ describe("Vijay's Dental Care Client Test Suite", () => {
     expect(ics).toContain('BEGIN:VEVENT');
     expect(ics).toContain('VDC-VDC-2026-101');
     expect(ics).toContain('Root Canal Treatment');
+  });
+
+  it('verifies doctor booking names use Gayathri and Jaganmohanarao', () => {
+    const drVelaga = DOCTORS.find((d) => d.id === 'dr-jaganmohanarao');
+    const drGayathri = DOCTORS.find((d) => d.id === 'dr-kilaru-gayathri');
+    expect(drVelaga?.bookingName).toBe('Jaganmohanarao');
+    expect(drGayathri?.bookingName).toBe('Gayathri');
+  });
+
+  it('sanitizeIndianMobileInput strips letters a-z and non-digits strictly', () => {
+    expect(sanitizeIndianMobileInput('abc9848xyz012345!')).toBe('9848012345');
+    expect(sanitizeIndianMobileInput('+91 95509-54235')).toBe('9550954235');
+    expect(sanitizeIndianMobileInput('98765432101234')).toBe('9876543210');
+  });
+
+  it('toIsoDateKey and formatBookingDate normalize locale and DB timestamps cleanly', () => {
+    expect(toIsoDateKey('Thu, 03 Dec 2026')).toBe('2026-12-03');
+    expect(toIsoDateKey('2026-12-10')).toBe('2026-12-10');
+    const formatted = formatBookingDate('2026-12-03 10:30:00');
+    expect(formatted).toContain('2026');
+    expect(formatted).toContain('Dec');
   });
 });

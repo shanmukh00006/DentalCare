@@ -21,6 +21,19 @@ export interface BookAppointmentInput {
   idempotency_key?: string;
 }
 
+export function resolveOPTokenYear(appointmentDate?: string): number {
+  const currentYear = new Date().getFullYear();
+  if (!appointmentDate) return currentYear;
+  const match = appointmentDate.match(/\b(20\d{2})\b/);
+  if (match) {
+    const parsedYear = Number(match[1]);
+    if (parsedYear >= currentYear) {
+      return parsedYear;
+    }
+  }
+  return currentYear;
+}
+
 export class AppointmentService {
   /**
    * Book a clinical appointment atomically with strict concurrency validation
@@ -121,7 +134,8 @@ export class AppointmentService {
       console.log(`👤 [PATIENT_UPSERTED] [REQ:${reqId}] Patient ID: ${patientId}`);
 
       // 5. Generate Atomic OP Token: VDC-{YEAR}-{NNN}
-      const opToken = await generateOPToken();
+      const tokenYear = resolveOPTokenYear(input.appointment_date);
+      const opToken = await generateOPToken(tokenYear);
       const appointmentId = `app_${crypto.randomBytes(8).toString('hex')}`;
       const initialStatus = (input.is_custom_timing || input.is_urgent) ? 'pending_approval' : 'booked';
       const chair = initialStatus === 'booked' ? 'Dental Chair 1' : 'Unassigned';
@@ -259,7 +273,8 @@ export class AppointmentService {
         );
       }
 
-      const opToken = await generateOPToken();
+      const tokenYear = resolveOPTokenYear(input.appointment_date);
+      const opToken = await generateOPToken(tokenYear);
       const appointmentId = `app_${crypto.randomBytes(8).toString('hex')}`;
       const accessKey = crypto.randomBytes(16).toString('hex');
 
