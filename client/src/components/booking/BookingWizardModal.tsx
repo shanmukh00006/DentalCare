@@ -673,7 +673,6 @@ export const BookingWizardModal: React.FC<BookingWizardModalProps> = ({
                     pattern="[6-9][0-9]{9}"
                     autoComplete="tel-national"
                     required
-                    maxLength={10}
                     placeholder="9876543210"
                     value={formData.mobile}
                     onChange={(e) => setFormData({ ...formData, mobile: sanitizeIndianMobileInput(e.target.value) })}

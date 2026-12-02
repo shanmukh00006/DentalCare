@@ -1322,7 +1322,6 @@ export const AdminDashboardPage: React.FC = () => {
                       inputMode="numeric"
                       pattern="[6-9][0-9]{9}"
                       required
-                      maxLength={10}
                       placeholder="9876543210"
                       value={walkInData.mobile}
                       onChange={(e) => setWalkInData({ ...walkInData, mobile: sanitizeIndianMobileInput(e.target.value) })}

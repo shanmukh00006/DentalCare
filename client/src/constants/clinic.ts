@@ -10,7 +10,7 @@ export const CLINIC_DETAILS = {
   publicEmail: "drjaganmohanvelaga@gmail.com",
   adminEmail: "vijaydental2026@gmail.com",
   googleMapsDirectionsUrl: "https://www.google.com/maps/dir/?api=1&destination=Bunglow+road,+opp.+sri+chaitanya+school,+NSP+Colony,+Addanki,+Andhra+Pradesh+523201",
-  googleMapsEmbedUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3839.294241639735!2d79.97059737489887!3d15.81454528482991!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bb5a2e57b9b7391%3A0xb629391ab6f76c5b!2sVijay&#39;s%20speciality%20dental%20care!5e0!3m2!1sen!2sin!4v1710000000000!5m2!1sen!2sin",
+  googleMapsEmbedUrl: "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3839.294241639735!2d79.97059737489887!3d15.81454528482991!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3bb5a2e57b9b7391%3A0xb629391ab6f76c5b!2sVijay%27s%20speciality%20dental%20care!5e0!3m2!1sen!2sin!4v1710000000000!5m2!1sen!2sin",
   paymentPolicy: "₹0 Online Advance — Pay Directly at Vijay's Dental Care Reception. Accepted: Cash, UPI, Google Pay, PhonePe, Paytm, Debit/Credit Cards.",
 };
 

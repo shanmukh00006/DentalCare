@@ -208,7 +208,6 @@ export const ContactPage: React.FC = () => {
                       inputMode="numeric"
                       pattern="[6-9][0-9]{9}"
                       required
-                      maxLength={10}
                       placeholder="9876543210"
                       value={formData.mobile}
                       onChange={(e) => setFormData({ ...formData, mobile: sanitizeIndianMobileInput(e.target.value) })}

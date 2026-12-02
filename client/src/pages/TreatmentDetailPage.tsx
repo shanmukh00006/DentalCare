@@ -68,7 +68,7 @@ export const TreatmentDetailPage: React.FC<TreatmentDetailPageProps> = ({ onOpen
               className="px-6 py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-[#0F2942] font-black text-xs shadow-lg transition flex items-center gap-2 active:scale-95"
             >
               <Calendar className="w-4 h-4" />
-              <span>Book Appointment for {treatment.name.split(' ')[0]} (₹0)</span>
+              <span>Book {treatment.name} (₹0 Advance)</span>
             </button>
 
             <a

@@ -8,13 +8,12 @@ import { Sparkles } from 'lucide-react';
 function molarContour(theta: number): { nx: number; nz: number } {
   const c = Math.cos(theta);
   const s = Math.sin(theta);
-  const p = 2.75; // Smooth rounded-square molar profile
+  const p = 2.7; // Smooth rounded-square anatomical molar cross-section
   const denom = Math.pow(Math.pow(Math.abs(c), p) + Math.pow(Math.abs(s), p), 1 / p) || 1;
-  // Subtle buccal/lingual & mesial/distal anatomical lobe modulation
   const lobeMod = 1 + 0.032 * Math.cos(4 * theta);
   return {
-    nx: (c / denom) * lobeMod * 1.04,
-    nz: (s / denom) * lobeMod * 0.92,
+    nx: (c / denom) * lobeMod * 1.05,
+    nz: (s / denom) * lobeMod * 0.90,
   };
 }
 
@@ -25,90 +24,109 @@ function molarContour(theta: number): { nx: number; nz: number } {
 function occlusalHeight(x: number, z: number, rNorm: number): number {
   const baseRimY = 0.72;
 
-  // 4 distinct anatomical cusps (MB, DB, ML, DL) with subtle natural asymmetry
   const cusps = [
-    { cx: -0.43, cz: 0.36, h: 0.32, sx: 0.32, sz: 0.29 },
-    { cx: 0.41, cz: 0.36, h: 0.29, sx: 0.31, sz: 0.29 },
-    { cx: -0.40, cz: -0.35, h: 0.31, sx: 0.30, sz: 0.28 },
-    { cx: 0.42, cz: -0.35, h: 0.28, sx: 0.30, sz: 0.28 },
+    { cx: -0.42, cz: 0.35, h: 0.34, sx: 0.31, sz: 0.28 },
+    { cx: 0.40, cz: 0.35, h: 0.31, sx: 0.30, sz: 0.28 },
+    { cx: -0.39, cz: -0.34, h: 0.33, sx: 0.30, sz: 0.27 },
+    { cx: 0.41, cz: -0.34, h: 0.30, sx: 0.29, sz: 0.27 },
   ];
 
   let cuspLift = 0;
   for (const cp of cusps) {
     const dx = (x - cp.cx) / cp.sx;
     const dz = (z - cp.cz) / cp.sz;
-    cuspLift += cp.h * Math.exp(-(dx * dx + dz * dz) * 1.45);
+    cuspLift += cp.h * Math.exp(-(dx * dx + dz * dz) * 1.5);
   }
 
-  // Central fossa pit & developmental grooves dipping gently between cusps
-  const centralPit = 0.16 * Math.exp(-(x * x + z * z) / 0.11);
-  const grooveMD = 0.085 * Math.exp(-(z * z) / 0.015) * Math.exp(-(x * x) / 0.42);
-  const grooveBL = 0.075 * Math.exp(-(x * x) / 0.015) * Math.exp(-(z * z) / 0.34);
+  // Central fossa pit & cruciform developmental grooves
+  const centralPit = 0.17 * Math.exp(-(x * x + z * z) / 0.105);
+  const grooveMD = 0.095 * Math.exp(-(z * z) / 0.014) * Math.exp(-(x * x) / 0.44);
+  const grooveBL = 0.085 * Math.exp(-(x * x) / 0.014) * Math.exp(-(z * z) / 0.36);
 
-  // Subtle occlusal rim roll-off so top blends smoothly into outer enamel wall
-  const rimTaper = 1 - Math.pow(Math.min(1, rNorm), 4.2) * 0.65;
-
+  const rimTaper = 1 - Math.pow(Math.min(1, rNorm), 4.0) * 0.65;
   return baseRimY + (cuspLift - centralPit - grooveMD - grooveBL) * rimTaper;
 }
 
 /**
- * Build one continuous, watertight sculpted human molar crown & cervical neck mesh
+ * Build one completely closed, seamless sculpted human molar crown & furcation trunk mesh
+ * (smoothly narrows from cervical CEJ down into closed furcation saddle with zero hard seams).
  */
-function buildAnatomicalCrownGeometry(radialSegs = 80, sideRings = 28, topRings = 18): THREE.BufferGeometry {
+function buildSeamlessMolarCrownGeometry(
+  radialSegs = 80,
+  bottomRings = 12,
+  sideRings = 28,
+  topRings = 18
+): THREE.BufferGeometry {
   const positions: number[] = [];
-  const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
-  const totalRings = sideRings + topRings;
+  const pushVertex = (x: number, y: number, z: number) => {
+    positions.push(x, y, z);
+    // Subtle anatomical enamel shading: warm creamy ivory near CEJ neck -> bright pearl enamel on crown -> faint cool depth in central grooves
+    const hT = Math.max(0, Math.min(1, (y + 0.32) / 1.12));
+    const grooveShadow = y > 0.68 ? Math.max(0.92, Math.min(1, 0.93 + (y - 0.68) * 0.26)) : 1.0;
+    const r = (0.94 + hT * 0.06) * grooveShadow;
+    const g = (0.92 + hT * 0.08) * grooveShadow;
+    const b = (0.88 + hT * 0.12) * grooveShadow;
+    colors.push(r, g, b);
+  };
 
-  // 1. Side crown rings from CEJ cervical neck (v=0) up to occlusal margin (v=1)
+  // 1. Closed furcation base curving smoothly outward to cervical CEJ neck (y = -0.44 .. -0.18)
+  for (let ib = 0; ib < bottomRings; ib++) {
+    const t = ib / bottomRings; // 0 (center furcation apex) -> 1 (CEJ neck)
+    const rScale = 0.72 * Math.sin(t * (Math.PI / 2));
+    const y = -0.44 + 0.26 * Math.pow(t, 0.8);
+
+    for (let ix = 0; ix <= radialSegs; ix++) {
+      const theta = (ix / radialSegs) * Math.PI * 2;
+      const { nx, nz } = molarContour(theta);
+      pushVertex(nx * rScale, y, nz * rScale);
+    }
+  }
+
+  // 2. Crown wall from cervical CEJ neck (v=0) up to occlusal rim (v=1)
   for (let iy = 0; iy <= sideRings; iy++) {
     const v = iy / sideRings;
-    const y = -0.22 + v * 0.94; // [-0.22 .. +0.72]
+    const y = -0.18 + v * 0.90; // [-0.18 .. +0.72]
 
-    // Anatomical crown profile: narrow cervical CEJ -> height-of-contour bulge -> gentle occlusal taper
+    // Anatomical buccal/lingual contour: narrow CEJ -> height-of-contour bulge -> gentle occlusal taper
     const profileR =
       v < 0.45
         ? 0.72 + 0.26 * Math.sin((v / 0.45) * (Math.PI / 2))
         : 0.98 - 0.14 * Math.pow((v - 0.45) / 0.55, 1.45);
 
     for (let ix = 0; ix <= radialSegs; ix++) {
-      const u = ix / radialSegs;
-      const theta = u * Math.PI * 2;
+      const theta = (ix / radialSegs) * Math.PI * 2;
       const { nx, nz } = molarContour(theta);
       const x = nx * profileR;
       const z = nz * profileR;
-
-      // Blend slightly into occlusal cusp height near the rim so rim curvature is seamless
       const rimElevation =
         v > 0.78
           ? ((v - 0.78) / 0.22) * (occlusalHeight(x, z, 1.0) - 0.72)
           : 0;
 
-      positions.push(x, y + rimElevation, z);
-      uvs.push(u, v * 0.7);
+      pushVertex(x, y + rimElevation, z);
     }
   }
 
-  // 2. Continuous occlusal top surface shrinking radially inward to central fossa pit
+  // 3. Continuous occlusal top surface shrinking radially inward to central fossa pit
   for (let ir = 1; ir <= topRings; ir++) {
-    const t = ir / topRings; // 0 (rim) -> 1 (center pit)
+    const t = ir / topRings;
     const rNorm = 1 - t;
     const radiusScale = 0.84 * rNorm;
 
     for (let ix = 0; ix <= radialSegs; ix++) {
-      const u = ix / radialSegs;
-      const theta = u * Math.PI * 2;
+      const theta = (ix / radialSegs) * Math.PI * 2;
       const { nx, nz } = molarContour(theta);
       const x = nx * radiusScale;
       const z = nz * radiusScale;
       const y = occlusalHeight(x, z, rNorm);
-
-      positions.push(x, y, z);
-      uvs.push(u, 0.7 + t * 0.3);
+      pushVertex(x, y, z);
     }
   }
 
+  const totalRings = bottomRings + sideRings + topRings;
   const stride = radialSegs + 1;
   for (let ring = 0; ring < totalRings; ring++) {
     for (let ix = 0; ix < radialSegs; ix++) {
@@ -124,56 +142,59 @@ function buildAnatomicalCrownGeometry(radialSegs = 80, sideRings = 28, topRings 
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setIndex(indices);
   geom.computeVertexNormals();
   return geom;
 }
 
 /**
- * Build a gracefully curved, anatomically flattened molar root with a rounded apex
+ * Build a gracefully curved, anatomically flattened molar root with a smooth rounded apex
  */
 function buildCurvedRootGeometry(
   curvePoints: THREE.Vector3[],
   baseRx = 0.34,
   baseRz = 0.44,
-  lengthSegs = 32,
-  radialSegs = 28
+  lengthSegs = 34,
+  radialSegs = 30
 ): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(curvePoints);
   const frames = curve.computeFrenetFrames(lengthSegs, false);
 
   const positions: number[] = [];
-  const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= lengthSegs; i++) {
     const t = i / lengthSegs;
     const pt = curve.getPointAt(t);
 
-    // Organic anatomical root taper ending cleanly at a rounded dome apex (not a sharp cone)
-    const bodyTaper = 1 - 0.62 * Math.pow(t, 1.15);
+    // Organic root taper ending in a smooth rounded anatomical apex
+    const bodyTaper = 1 - 0.64 * Math.pow(t, 1.1);
     const tipRound = t > 0.86 ? Math.sqrt(Math.max(0.001, 1 - Math.pow((t - 0.86) / 0.14, 2))) : 1;
     const rx = baseRx * bodyTaper * tipRound;
     const rz = baseRz * bodyTaper * tipRound;
 
-    // Subtle longitudinal root depression (developmental root groove)
     const N = frames.normals[i];
     const B = frames.binormals[i];
 
+    // Subtle warm ivory cementum gradient along root length
+    const shadeR = 0.95 - t * 0.05;
+    const shadeG = 0.92 - t * 0.06;
+    const shadeB = 0.86 - t * 0.08;
+
     for (let j = 0; j <= radialSegs; j++) {
-      const u = j / radialSegs;
-      const phi = u * Math.PI * 2;
+      const phi = (j / radialSegs) * Math.PI * 2;
       const groove = 1 - 0.08 * Math.pow(Math.cos(phi), 4);
       const localX = Math.cos(phi) * rx * groove;
       const localZ = Math.sin(phi) * rz * groove;
 
-      const vx = pt.x + N.x * localX + B.x * localZ;
-      const vy = pt.y + N.y * localX + B.y * localZ;
-      const vz = pt.z + N.z * localX + B.z * localZ;
-
-      positions.push(vx, vy, vz);
-      uvs.push(u, t);
+      positions.push(
+        pt.x + N.x * localX + B.x * localZ,
+        pt.y + N.y * localX + B.y * localZ,
+        pt.z + N.z * localX + B.z * localZ
+      );
+      colors.push(shadeR, shadeG, shadeB);
     }
   }
 
@@ -192,14 +213,14 @@ function buildCurvedRootGeometry(
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setIndex(indices);
   geom.computeVertexNormals();
   return geom;
 }
 
 /**
- * Create a smooth radial gradient sprite texture for soft ambient sparkles
+ * Create a smooth radial gradient sprite texture for subtle clinical sparkles
  */
 function createSoftSparkleTexture(): THREE.CanvasTexture | null {
   const canvas = document.createElement('canvas');
@@ -250,8 +271,8 @@ export const ToothHero3D: React.FC = () => {
 
       // 1. Scene, Camera & ACES Filmic Renderer
       const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-      camera.position.set(0, 0.35, 6.2);
+      const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100);
+      camera.position.set(0, 0.3, 6.4);
 
       const renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -261,28 +282,28 @@ export const ToothHero3D: React.FC = () => {
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.08;
+      renderer.toneMappingExposure = 1.04;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       container.appendChild(renderer.domElement);
 
-      // 2. Procedural Studio Softbox Environment (for realistic enamel specular highlights)
+      // 2. Procedural Clinical Studio Softbox Environment
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color(0xdbeafe);
+      envScene.background = new THREE.Color(0xcbd5e1);
 
       const softboxGeo = new THREE.PlaneGeometry(8, 8);
       const warmPanel = new THREE.Mesh(softboxGeo, new THREE.MeshBasicMaterial({ color: 0xfffdf5, side: THREE.DoubleSide }));
-      warmPanel.position.set(3, 5, 4);
+      warmPanel.position.set(3.5, 5.5, 4);
       warmPanel.lookAt(0, 0, 0);
       envScene.add(warmPanel);
 
-      const coolPanel = new THREE.Mesh(softboxGeo, new THREE.MeshBasicMaterial({ color: 0xe0f2fe, side: THREE.DoubleSide }));
-      coolPanel.position.set(-5, 2, 2);
+      const coolPanel = new THREE.Mesh(softboxGeo, new THREE.MeshBasicMaterial({ color: 0xbae6fd, side: THREE.DoubleSide }));
+      coolPanel.position.set(-5.5, 1.5, 2);
       coolPanel.lookAt(0, 0, 0);
       envScene.add(coolPanel);
 
-      const tealStrip = new THREE.Mesh(new THREE.PlaneGeometry(10, 3), new THREE.MeshBasicMaterial({ color: 0x5eead4, side: THREE.DoubleSide }));
-      tealStrip.position.set(0, -4, 3);
+      const tealStrip = new THREE.Mesh(new THREE.PlaneGeometry(10, 3), new THREE.MeshBasicMaterial({ color: 0x2dd4bf, side: THREE.DoubleSide }));
+      tealStrip.position.set(0, -4.5, 3);
       tealStrip.lookAt(0, 0, 0);
       envScene.add(tealStrip);
 
@@ -291,113 +312,104 @@ export const ToothHero3D: React.FC = () => {
       pmremGenerator.dispose();
       softboxGeo.dispose();
 
-      // 3. Balanced Clinical Studio Lighting
-      const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+      // 3. Sculpted Studio Lighting for Crisp Cusp & Groove Contrast
+      const ambientLight = new THREE.AmbientLight(0xf1f5f9, 0.42);
       scene.add(ambientLight);
 
-      const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
-      keyLight.position.set(4, 6, 5);
+      const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.45);
+      keyLight.position.set(4.5, 6, 5);
       scene.add(keyLight);
 
-      const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.85);
+      const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.85);
       fillLight.position.set(-5, 2, 3);
       scene.add(fillLight);
 
-      const backRim = new THREE.DirectionalLight(0x99f6e4, 0.75);
+      const backRim = new THREE.DirectionalLight(0x5eead4, 0.9);
       backRim.position.set(0, 3, -5);
       scene.add(backRim);
 
-      const tealUnderGlow = new THREE.PointLight(0x14b8a6, 2.2, 10);
-      tealUnderGlow.position.set(0, -2.2, 2.4);
+      const tealUnderGlow = new THREE.PointLight(0x0d9488, 2.0, 9);
+      tealUnderGlow.position.set(0, -2.0, 2.5);
       scene.add(tealUnderGlow);
 
       // 4. Anatomical 3D Human Molar Tooth Construction
       const toothGroup = new THREE.Group();
 
-      // Pearl Dental Enamel Material (Glossy translucent clearcoat with realistic IOR)
       const enamelMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xfdfcf8,
-        roughness: 0.13,
+        vertexColors: true,
+        roughness: 0.14,
         metalness: 0.0,
         clearcoat: 1.0,
         clearcoatRoughness: 0.05,
         ior: 1.62,
-        reflectivity: 0.9,
-        sheen: 0.25,
-        sheenRoughness: 0.35,
-        sheenColor: new THREE.Color(0xe6fffa),
-        envMapIntensity: 1.15,
+        reflectivity: 0.92,
+        sheen: 0.28,
+        sheenRoughness: 0.3,
+        sheenColor: new THREE.Color(0xccfbf1),
+        envMapIntensity: 1.1,
       });
 
-      // Warm Ivory Dentin/Cementum Material for Roots & Cervical Trunk
       const rootMaterial = new THREE.MeshPhysicalMaterial({
-        color: 0xf4eee0,
-        roughness: 0.26,
+        vertexColors: true,
+        roughness: 0.28,
         metalness: 0.0,
         clearcoat: 0.45,
-        clearcoatRoughness: 0.2,
+        clearcoatRoughness: 0.22,
         ior: 1.54,
         envMapIntensity: 0.85,
       });
 
-      // Crown (Sculpted single mesh with cusps & occlusal central fossa grooves)
-      const crownGeom = buildAnatomicalCrownGeometry(80, 28, 18);
+      // Seamless Crown + Closed Furcation Trunk
+      const crownGeom = buildSeamlessMolarCrownGeometry(80, 12, 28, 18);
       const crownMesh = new THREE.Mesh(crownGeom, enamelMaterial);
       toothGroup.add(crownMesh);
 
-      // Smooth Root Trunk Collar bridging CEJ neck into bifurcated roots
-      const trunkGeo = new THREE.CylinderGeometry(0.68, 0.56, 0.34, 48, 8);
-      trunkGeo.scale(1.02, 1, 0.88);
-      const trunkMesh = new THREE.Mesh(trunkGeo, rootMaterial);
-      trunkMesh.position.y = -0.28;
-      toothGroup.add(trunkMesh);
-
-      // Mesial Curved Anatomical Root (curves gracefully toward distal apex)
+      // Mesial Curved Anatomical Root emerging seamlessly from inside closed crown trunk
       const mesialRootGeom = buildCurvedRootGeometry([
-        new THREE.Vector3(-0.34, -0.18, 0.0),
-        new THREE.Vector3(-0.42, -0.68, 0.02),
-        new THREE.Vector3(-0.38, -1.16, 0.02),
-        new THREE.Vector3(-0.24, -1.52, 0.01),
-      ]);
+        new THREE.Vector3(-0.32, -0.05, 0.0),
+        new THREE.Vector3(-0.41, -0.62, 0.02),
+        new THREE.Vector3(-0.38, -1.12, 0.02),
+        new THREE.Vector3(-0.24, -1.48, 0.01),
+      ], 0.35, 0.43);
       const mesialRootMesh = new THREE.Mesh(mesialRootGeom, rootMaterial);
       toothGroup.add(mesialRootMesh);
 
       // Distal Curved Anatomical Root
       const distalRootGeom = buildCurvedRootGeometry([
-        new THREE.Vector3(0.34, -0.18, 0.0),
-        new THREE.Vector3(0.42, -0.68, -0.02),
-        new THREE.Vector3(0.46, -1.14, -0.02),
-        new THREE.Vector3(0.54, -1.48, -0.01),
-      ], 0.32, 0.41);
+        new THREE.Vector3(0.32, -0.05, 0.0),
+        new THREE.Vector3(0.41, -0.62, -0.02),
+        new THREE.Vector3(0.45, -1.10, -0.02),
+        new THREE.Vector3(0.52, -1.44, -0.01),
+      ], 0.33, 0.41);
       const distalRootMesh = new THREE.Mesh(distalRootGeom, rootMaterial);
       toothGroup.add(distalRootMesh);
 
-      // Center tooth cleanly inside viewport
-      toothGroup.scale.set(1.25, 1.25, 1.25);
-      toothGroup.position.y = 0.22;
+      // Center cleanly above bottom hint pill
+      toothGroup.scale.set(1.12, 1.12, 1.12);
+      toothGroup.position.y = 0.38;
       scene.add(toothGroup);
 
-      // Subtle translucent clinical orbital halo ring around tooth base
-      const haloGeo = new THREE.TorusGeometry(1.55, 0.012, 16, 96);
+      // Delicate translucent clinical orbital halo ring
+      const haloGeo = new THREE.TorusGeometry(1.42, 0.011, 16, 96);
       haloGeo.rotateX(Math.PI / 2);
       const haloMat = new THREE.MeshBasicMaterial({
         color: 0x14b8a6,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.32,
       });
       const haloRing = new THREE.Mesh(haloGeo, haloMat);
-      haloRing.position.y = -1.68;
+      haloRing.position.y = -1.35;
       scene.add(haloRing);
 
       // 5. Soft Circular Sparkle Dust Particles
-      const particleCount = 34;
+      const particleCount = 30;
       const particleGeo = new THREE.BufferGeometry();
       const particlePositions = new Float32Array(particleCount * 3);
       for (let i = 0; i < particleCount; i++) {
         const theta = (i / particleCount) * Math.PI * 2 + Math.random() * 0.4;
-        const radius = 1.45 + Math.random() * 0.85;
+        const radius = 1.35 + Math.random() * 0.85;
         particlePositions[i * 3] = Math.cos(theta) * radius;
-        particlePositions[i * 3 + 1] = (Math.random() - 0.35) * 2.4;
+        particlePositions[i * 3 + 1] = (Math.random() - 0.25) * 2.1;
         particlePositions[i * 3 + 2] = Math.sin(theta) * radius;
       }
       particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
@@ -406,9 +418,9 @@ export const ToothHero3D: React.FC = () => {
       const particleMat = new THREE.PointsMaterial({
         color: 0xffffff,
         map: sparkleTex || undefined,
-        size: 0.14,
+        size: 0.13,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -419,7 +431,7 @@ export const ToothHero3D: React.FC = () => {
       let isPointerDown = false;
       let prevX = 0;
       let prevY = 0;
-      const restTiltX = 0.24; // Showcase tilt reveals occlusal 4-cusp grooves + roots
+      const restTiltX = 0.26;
       let targetRotX = restTiltX;
       let targetRotY = -0.35;
       let currentRotX = restTiltX;
@@ -490,13 +502,10 @@ export const ToothHero3D: React.FC = () => {
         const elapsed = now * 0.001;
 
         if (!isPointerDown) {
-          // Inertial momentum glide + gentle continuous rotation
           targetRotY += velocityY + 0.36 * dt;
           targetRotX = Math.max(-0.55, Math.min(0.85, targetRotX + velocityX));
           velocityX *= Math.pow(0.04, dt);
           velocityY *= Math.pow(0.04, dt);
-
-          // Gently drift tilt back toward ideal showcase angle when momentum decays
           targetRotX += (restTiltX - targetRotX) * (1 - Math.exp(-0.9 * dt));
         }
 
@@ -506,10 +515,10 @@ export const ToothHero3D: React.FC = () => {
 
         toothGroup.rotation.x = currentRotX;
         toothGroup.rotation.y = currentRotY;
-        toothGroup.position.y = 0.22 + Math.sin(elapsed * 1.4) * 0.065;
+        toothGroup.position.y = 0.38 + Math.sin(elapsed * 1.4) * 0.055;
 
         haloRing.rotation.z = Math.sin(elapsed * 0.8) * 0.03;
-        haloRing.scale.setScalar(1 + Math.sin(elapsed * 1.4) * 0.025);
+        haloRing.scale.setScalar(1 + Math.sin(elapsed * 1.4) * 0.022);
         particles.rotation.y = elapsed * 0.14;
 
         renderer.render(scene, camera);
@@ -542,7 +551,6 @@ export const ToothHero3D: React.FC = () => {
           domElement.parentElement.removeChild(domElement);
         }
         crownGeom.dispose();
-        trunkGeo.dispose();
         mesialRootGeom.dispose();
         distalRootGeom.dispose();
         haloGeo.dispose();
@@ -578,9 +586,9 @@ export const ToothHero3D: React.FC = () => {
   }
 
   return (
-    <div className="relative w-full aspect-square max-w-[360px] mx-auto flex items-center justify-center select-none">
+    <div className="relative w-full aspect-square max-w-[360px] mx-auto flex items-center justify-center select-none rounded-2xl bg-gradient-to-b from-slate-900/[0.06] via-teal-50/50 to-white">
       {/* Subtle Clinical Studio Halo Backdrop */}
-      <div className="absolute inset-4 bg-gradient-to-tr from-teal-500/10 via-sky-200/20 to-teal-300/15 rounded-full blur-2xl pointer-events-none"></div>
+      <div className="absolute inset-4 bg-gradient-to-tr from-teal-500/15 via-sky-200/25 to-teal-300/15 rounded-full blur-2xl pointer-events-none"></div>
 
       {/* 3D Canvas Container */}
       <div
@@ -590,7 +598,7 @@ export const ToothHero3D: React.FC = () => {
       />
 
       {/* Subtle Hint Pill */}
-      <div className={`absolute bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-300 ${
+      <div className={`absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-opacity duration-300 ${
         isInteracting ? 'opacity-0' : 'opacity-90 hover:opacity-100'
       }`}>
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/80 backdrop-blur-md text-white text-[10px] font-bold shadow-md border border-white/10">
